@@ -11,8 +11,7 @@ intercepted values alone.
 ## Live demo
 
 The live web edition runs entirely in the visitor's browser (no server):
-**GitHub Pages link will appear here once Pages is enabled**
-(Repository → Settings → Pages → Deploy from branch `main`, folder `/ (root)`).
+**https://lipon101.github.io/SecureExam/**
 
 Each visitor's demo data is stored only in their own browser (localStorage).
 
