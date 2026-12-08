@@ -24,7 +24,7 @@ The live edition runs **entirely in your browser** — no server, no sign-up, no
 Register as a teacher, send a paper, open it as the controller, then attack it as the Attacker.
 Your demo data never leaves your own browser.
 
-![Attacker screen — the weak test key broken end-to-end](web-screenshots/02_guided_demo.png)
+![Guided demo — the full flow running live with real values](web-screenshots/02_guided_demo.png)
 
 ---
 
