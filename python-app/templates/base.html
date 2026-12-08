@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{% block title %}SecureExam{% endblock %}</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; background:#FAF8F2; color:#26303B;
+         font-family:"Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 34px 24px 60px; }
+  .kicker { color:#0E7A5F; font-weight:700; letter-spacing:.14em;
+            font-size:12px; text-transform:uppercase; }
+  h1 { color:#13294B; font-size:30px; margin:6px 0 4px; }
+  h2 { color:#13294B; font-size:20px; margin:22px 0 8px; }
+  .sub { color:#5A6B7A; margin:0 0 18px; }
+  .card { background:#fff; border:1px solid #E3E7E2; border-radius:12px;
+          padding:22px 24px; box-shadow:0 1px 3px rgba(19,41,75,.05); }
+  label { display:block; font-weight:600; color:#13294B; margin:14px 0 5px; }
+  input[type=text], input[type=password], select, input[type=file] {
+    width:100%; padding:10px 12px; border:1px solid #C9D4CF; border-radius:8px;
+    font-size:15px; background:#fff; }
+  .btn { display:inline-block; margin-top:18px; background:#13294B; color:#fff;
+         border:none; padding:11px 22px; border-radius:8px; font-size:15px;
+         font-weight:600; cursor:pointer; text-decoration:none; }
+  .btn.teal { background:#0E7A5F; }
+  .btn.small { padding:7px 14px; font-size:13px; margin-top:0; }
+  .btn.danger { background:#8A3B2E; }
+  .check { display:flex; gap:10px; align-items:flex-start; margin:9px 0;
+           font-size:15px; }
+  .check .mark { flex:0 0 auto; width:22px; height:22px; border-radius:50%;
+                 background:#0E7A5F; color:#fff; text-align:center;
+                 line-height:22px; font-size:13px; font-weight:700; }
+  .check.fail .mark { background:#B03A2E; }
+  .check .val { color:#5A6B7A; font-family:Consolas, monospace; font-size:13px;
+                word-break:break-all; }
+  table { width:100%; border-collapse:collapse; margin-top:10px; }
+  th { text-align:left; color:#13294B; border-bottom:2px solid #D8DEDA;
+       padding:9px 8px; font-size:14px; }
+  td { border-bottom:1px solid #E7EBE8; padding:9px 8px; font-size:14px;
+       vertical-align:top; }
+  .badge { padding:3px 11px; border-radius:20px; font-weight:700; font-size:13px; }
+  .badge.ok { background:#E2F2EC; color:#0E7A5F; }
+  .badge.bad { background:#F9E7E4; color:#B03A2E; }
+  .mono { font-family:Consolas, monospace; font-size:12.5px; word-break:break-all;
+          color:#33475C; }
+  .flash { background:#FFF4E0; border:1px solid #E8CF9A; color:#7A5A12;
+           padding:10px 14px; border-radius:8px; margin-bottom:14px; }
+  .success { background:#EAF6F1; border:1px solid #BFE3D4; border-radius:10px;
+             padding:16px 18px; margin-top:18px; }
+  .topbar { display:flex; justify-content:space-between; align-items:center;
+            margin-bottom:8px; }
+  .topbar .who { color:#5A6B7A; font-size:14px; }
+  .topbar a { color:#0E7A5F; font-weight:600; text-decoration:none; }
+  pre.paper { background:#FDFCF9; border:1px solid #E3E7E2; border-radius:10px;
+              padding:18px; white-space:pre-wrap; font-size:14.5px;
+              font-family:Georgia, serif; line-height:1.55; }
+  .note { color:#5A6B7A; font-size:13.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  {% if user is defined and user %}
+  <div class="topbar">
+    <span class="who">Signed in as <b>{{ user.name }}</b> · {{ user.role }}{% if user.is_test_controller %} (Test Controller, weak key){% endif %}</span>
+    <a href="{{ url_for('logout') }}">Log out</a>
+  </div>
+  {% endif %}
+  {% with messages = get_flashed_messages() %}
+    {% for m in messages %}<div class="flash">{{ m }}</div>{% endfor %}
+  {% endwith %}
+  {% block body %}{% endblock %}
+</div>
+</body>
+</html>

@@ -1,0 +1,9 @@
+venv/
+__pycache__/
+*.pyc
+
+# Runtime data — accounts, keys and papers are created by the running app.
+# NEVER commit private keys to GitHub.
+data/store.json
+data/private/
+data/papers/

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Opening {{ paper.filename }}{% endblock %}
+{% block body %}
+<div class="kicker">Screen 3</div>
+<h1>Opening {{ paper.filename }}</h1>
+<p class="sub">From {{ paper.sender_name }} ·
+{% if status == "Verified" %}<span class="badge ok">Verified</span>
+{% else %}<span class="badge bad">Tampered</span>{% endif %}</p>
+
+<div class="card">
+  {% for step in steps %}
+  <div class="check {% if not step.ok %}fail{% endif %}">
+    <span class="mark">{% if step.ok %}&#10003;{% else %}&#10007;{% endif %}</span>
+    <span>{{ step.label }}</span></div>
+  {% endfor %}
+
+  {% if status == "Verified" %}
+  <h2>Open paper</h2>
+  <pre class="paper" id="paper-content">{{ content }}</pre>
+  {% else %}
+  <p style="color:#B03A2E; font-weight:600;">This paper is marked Tampered and
+  will not be opened.</p>
+  {% endif %}
+  <p><a class="btn small" href="{{ url_for('controller') }}">Back to received papers</a></p>
+</div>
+{% endblock %}

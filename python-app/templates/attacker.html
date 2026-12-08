@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Attacker view{% endblock %}
+{% block body %}
+<div class="kicker">Screen 4</div>
+<h1>The Attacker's screen</h1>
+<p class="sub">The Attacker sees every message exactly as sent — the encrypted
+paper, the encrypted AES key and the controller's public key (n, e). Nothing
+else: no stored files, no private keys, no passwords.</p>
+
+<div class="card">
+  <form method="get" action="{{ url_for('attacker_view') }}">
+    <label for="paper">Intercepted message</label>
+    <select id="paper" name="paper" onchange="this.form.submit()">
+      {% for p in papers %}
+      <option value="{{ p.id }}" {% if detail and detail.paper.id == p.id %}selected{% endif %}>
+        {{ p.filename }} — sent to {{ p.receiver_name }}</option>
+      {% endfor %}
+    </select>
+  </form>
+
+  {% if detail %}
+  <h2>Intercepted: {{ detail.paper.filename }}</h2>
+  <table>
+    <tr><th style="width:210px;">Encrypted paper</th>
+        <td class="mono">{{ detail.enc_paper_hex|trunc(72, 24) }}<br>
+        <span class="note">({{ detail.enc_paper_bytes }} bytes of ciphertext, AES-128-CBC; IV sent with it: {{ detail.paper.iv_hex }})</span></td></tr>
+    <tr><th>Encrypted AES key</th>
+        <td class="mono">{% for b in detail.paper.enc_key_blocks %}{{ b|trunc(28, 10) }}{% if not loop.last %}, {% endif %}{% endfor %}<br>
+        <span class="note">({{ detail.paper.enc_key_blocks|length }} RSA block(s), {{ detail.paper.block_size }}-byte blocks)</span></td></tr>
+    <tr><th>Controller public key</th>
+        <td class="mono">n ({{ detail.n_bits }} bits) = {{ detail.n_hex|trunc(64, 20) }}, e = {{ detail.e }}</td></tr>
+  </table>
+
+  <form method="post" action="{{ url_for('attacker_attack', paper_id=detail.paper.id) }}">
+    <button class="btn" type="submit">Try to break</button>
+  </form>
+
+  {% if result and result.paper_id == detail.paper.id %}
+  <div class="success" id="attack-result" style="background:{% if result.factored %}#F9E7E4{% else %}#EAF6F1{% endif %};">
+    <h2 style="margin-top:0;">Attack on {{ result.target_name }}'s key ({{ result.n_bits }}-bit n)</h2>
+    {% if result.factored %}
+    <div class="check"><span class="mark">&#10003;</span><span><b>n factored by trial division</b> in {{ "%.3f"|format(result.factor_elapsed) }} s ({{ "{:,}".format(result.divisions) }} divisions tried)</span></div>
+    <table>
+      <tr><th style="width:120px;">p</th><td class="mono">{{ result.p }}</td></tr>
+      <tr><th>q</th><td class="mono">{{ result.q }}</td></tr>
+      <tr><th>&phi;(n)</th><td class="mono">{{ result.phi }}</td></tr>
+      <tr><th>d</th><td class="mono">{{ result.d }}</td></tr>
+      <tr><th>Recovered AES key</th><td class="mono">{{ result.aes_key_hex }}</td></tr>
+    </table>
+    <h2>Recovered paper</h2>
+    <pre class="paper" id="recovered-paper">{{ result.recovered_paper }}</pre>
+    <p><span class="badge bad">Target key BROKEN</span></p>
+    {% else %}
+    <div class="check fail"><span class="mark">&#10007;</span><span><b>n was NOT factored.</b>
+      Trial division stopped after {{ "%.1f"|format(result.factor_elapsed) }} s
+      ({{ "{:,}".format(result.divisions) }} divisions tried, hard stop at 60 s).</span></div>
+    <p class="note">Full attack estimate for this {{ result.n_bits }}-bit modulus:
+      {{ result.sqrt_n_estimate }} — not possible in practice, so the AES key and
+      the paper stay safe.</p>
+    <p><span class="badge ok">Target key SECURE</span></p>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% endif %}
+
+  {% if attacks %}
+  <h2>Attack results so far</h2>
+  <table>
+    <tr><th>Target key</th><th>n size</th><th>Factored?</th><th>Result</th></tr>
+    {% for a in attacks %}
+    <tr><td>{{ a.target_name }}</td><td>{{ a.n_bits }} bits</td>
+        <td>{% if a.factored %}Yes, in {{ "%.2f"|format(a.elapsed) }} s{% else %}No, stopped at 60 s{% endif %}</td>
+        <td>{% if a.factored %}<span class="badge bad">Broken</span>{% else %}<span class="badge ok">Secure</span>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</div>
+{% endblock %}

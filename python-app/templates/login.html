@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}SecureExam — Log in{% endblock %}
+{% block body %}
+<div class="kicker">SecureExam</div>
+<h1>Log in</h1>
+<p class="sub">A system that sends an exam question paper from the teacher to the
+exam controller so that no one else can read or change it.</p>
+<div class="card">
+  <form method="post" action="{{ url_for('login') }}">
+    <label for="username">Account</label>
+    <select id="username" name="username">
+      {% for u in users %}
+      <option value="{{ u.username }}">{{ u.name }} — {{ u.role }}{% if u.is_test_controller %} (Test Controller, weak key){% endif %}</option>
+      {% endfor %}
+    </select>
+    <label for="password">Password</label>
+    <input type="password" id="password" name="password" required>
+    <button class="btn" type="submit">Log in</button>
+  </form>
+  <p class="note">No account yet? <a href="{{ url_for('register') }}">Create account</a></p>
+</div>
+{% endblock %}

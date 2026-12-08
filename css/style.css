@@ -1,0 +1,63 @@
+/* SecureExam web edition — same porcelain / navy / teal style as the
+ * Flask version's base template. */
+* { box-sizing: border-box; }
+body { margin:0; background:#FAF8F2; color:#26303B;
+       font-family:"Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+.wrap { max-width: 860px; margin: 0 auto; padding: 34px 24px 60px; }
+.kicker { color:#0E7A5F; font-weight:700; letter-spacing:.14em;
+          font-size:12px; text-transform:uppercase; }
+h1 { color:#13294B; font-size:30px; margin:6px 0 4px; }
+h2 { color:#13294B; font-size:20px; margin:22px 0 8px; }
+.sub { color:#5A6B7A; margin:0 0 18px; }
+.card { background:#fff; border:1px solid #E3E7E2; border-radius:12px;
+        padding:22px 24px; box-shadow:0 1px 3px rgba(19,41,75,.05); }
+label { display:block; font-weight:600; color:#13294B; margin:14px 0 5px; }
+input[type=text], input[type=password], select, input[type=file] {
+  width:100%; padding:10px 12px; border:1px solid #C9D4CF; border-radius:8px;
+  font-size:15px; background:#fff; }
+.btn { display:inline-block; margin-top:18px; background:#13294B; color:#fff;
+       border:none; padding:11px 22px; border-radius:8px; font-size:15px;
+       font-weight:600; cursor:pointer; text-decoration:none; }
+.btn.teal { background:#0E7A5F; }
+.btn.small { padding:7px 14px; font-size:13px; margin-top:0; }
+.btn.danger { background:#8A3B2E; }
+.btn[disabled] { opacity:.55; cursor:wait; }
+.check { display:flex; gap:10px; align-items:flex-start; margin:9px 0;
+         font-size:15px; }
+.check .mark { flex:0 0 auto; width:22px; height:22px; border-radius:50%;
+               background:#0E7A5F; color:#fff; text-align:center;
+               line-height:22px; font-size:13px; font-weight:700; }
+.check.fail .mark { background:#B03A2E; }
+.check .val { color:#5A6B7A; font-family:Consolas, monospace; font-size:13px;
+              word-break:break-all; }
+table { width:100%; border-collapse:collapse; margin-top:10px; }
+th { text-align:left; color:#13294B; border-bottom:2px solid #D8DEDA;
+     padding:9px 8px; font-size:14px; }
+td { border-bottom:1px solid #E7EBE8; padding:9px 8px; font-size:14px;
+     vertical-align:top; }
+.badge { padding:3px 11px; border-radius:20px; font-weight:700; font-size:13px; }
+.badge.ok { background:#E2F2EC; color:#0E7A5F; }
+.badge.bad { background:#F9E7E4; color:#B03A2E; }
+.mono { font-family:Consolas, monospace; font-size:12.5px; word-break:break-all;
+        color:#33475C; }
+.flash { background:#FFF4E0; border:1px solid #E8CF9A; color:#7A5A12;
+         padding:10px 14px; border-radius:8px; margin-bottom:14px; }
+.success { background:#EAF6F1; border:1px solid #BFE3D4; border-radius:10px;
+           padding:16px 18px; margin-top:18px; }
+.topbar { display:flex; justify-content:space-between; align-items:center;
+          margin-bottom:8px; }
+.topbar .who { color:#5A6B7A; font-size:14px; }
+.topbar a { color:#0E7A5F; font-weight:600; text-decoration:none; cursor:pointer; }
+pre.paper { background:#FDFCF9; border:1px solid #E3E7E2; border-radius:10px;
+            padding:18px; white-space:pre-wrap; font-size:14.5px;
+            font-family:Georgia, serif; line-height:1.55; }
+.note { color:#5A6B7A; font-size:13.5px; }
+.hidden { display:none !important; }
+.footer { margin-top:34px; border-top:1px solid #E3E7E2; padding-top:12px;
+          color:#5A6B7A; font-size:12.5px; line-height:1.5; }
+.spinner { display:inline-block; width:16px; height:16px; border-radius:50%;
+           border:3px solid #BFE3D4; border-top-color:#0E7A5F;
+           animation:spin 0.8s linear infinite; vertical-align:-3px;
+           margin-right:8px; }
+@keyframes spin { to { transform:rotate(360deg); } }
+.progress { margin-top:16px; color:#33475C; font-size:14.5px; }

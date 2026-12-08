@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Exam Controller — Received papers{% endblock %}
+{% block body %}
+<div class="kicker">Screen 3</div>
+<h1>Exam controller opens and checks a paper</h1>
+<p class="sub">Every paper sent to you is listed here. Its status is worked out
+fresh each time by decrypting it and checking the hash and the ElGamal
+signature — a paper that fails is marked Tampered and cannot be opened.</p>
+
+<div class="card">
+  <h2 style="margin-top:0;">Received papers</h2>
+  <table>
+    <tr><th>Paper</th><th>From</th><th>Status</th><th></th><th></th></tr>
+    {% for row in rows %}
+    <tr>
+      <td>{{ row.paper.filename }}</td>
+      <td>{{ row.paper.sender_name }}</td>
+      <td>{% if row.status == "Verified" %}<span class="badge ok">Verified</span>
+          {% else %}<span class="badge bad">Tampered</span>{% endif %}</td>
+      <td><a class="btn small teal" href="{{ url_for('controller_open', paper_id=row.paper.id) }}">Open &amp; verify</a></td>
+      <td>
+        <form method="post" action="{{ url_for('controller_tamper', paper_id=row.paper.id) }}" style="display:inline;">
+          <button class="btn small danger" type="submit">Test: make tampered copy</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5">No papers received yet.</td></tr>
+    {% endfor %}
+  </table>
+  <p class="note">The “Test: make tampered copy” button is a clearly labelled test
+  action: it copies a stored encrypted paper and flips one byte in the copy, so a
+  genuine Tampered case can be demonstrated. The original paper is never touched.</p>
+</div>
+{% endblock %}

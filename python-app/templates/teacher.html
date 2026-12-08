@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Teacher Dashboard — Upload paper{% endblock %}
+{% block body %}
+<div class="kicker">Screen 2</div>
+<h1>Teacher uploads a question paper</h1>
+<p class="sub">The paper is hashed, signed, and encrypted before it leaves this
+screen. Only the encrypted paper is ever stored on the server.</p>
+
+<div class="card">
+  <form method="post" action="{{ url_for('teacher_upload') }}" enctype="multipart/form-data">
+    <label for="paper">Question paper</label>
+    <input type="file" id="paper" name="paper" required>
+    <label for="receiver">Send to</label>
+    <select id="receiver" name="receiver">
+      {% for r in receivers %}
+      <option value="{{ r.username }}">{{ r.name }}{% if r.is_test_controller %} (Test Controller — weak 48-bit key){% endif %}</option>
+      {% endfor %}
+    </select>
+    <button class="btn" type="submit">Upload securely</button>
+  </form>
+</div>
+
+{% if last %}
+<div class="success" id="upload-result">
+  <h2 style="margin-top:0;">Uploaded: {{ last.filename }} → {{ last.receiver_name }}</h2>
+  {% for step in last.steps %}
+  <div class="check"><span class="mark">&#10003;</span>
+    <span>{{ step.label }}<br>
+    <span class="val">{{ step.value }} · {{ "%.1f"|format(step.ms) }} ms</span></span></div>
+  {% endfor %}
+  <p style="margin:10px 0 0;"><b>Uploaded. Only the encrypted paper is stored.</b></p>
+</div>
+{% endif %}
+{% endblock %}

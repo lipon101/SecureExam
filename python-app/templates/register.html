@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}SecureExam — Create account{% endblock %}
+{% block body %}
+<div class="kicker">Screen 1</div>
+<h1>Register and get your keys</h1>
+<p class="sub">Create an account. Your RSA key pair is generated with our own
+Miller–Rabin prime generator; teachers also get an ElGamal key pair for signing.
+Public keys are saved on the server; private keys stay with the user.</p>
+
+<div class="card">
+  <form method="post" action="{{ url_for('register') }}">
+    <label for="name">Full name</label>
+    <input type="text" id="name" name="name" placeholder="e.g. A. Teacher" required>
+    <label for="role">Role</label>
+    <select id="role" name="role">
+      <option>Teacher</option>
+      <option>Exam Controller</option>
+      <option>Attacker</option>
+    </select>
+    <label for="password">Password</label>
+    <input type="password" id="password" name="password" required>
+    <label style="font-weight:400; color:#5A6B7A;">
+      <input type="checkbox" name="weak_key" value="yes" style="width:auto;">
+      Test Controller option — generate a WEAK RSA key from two 24-bit primes
+      (about 48-bit n). Only for the Exam Controller role; used in the
+      security evaluation so the attacker attack can succeed.
+    </label>
+    <button class="btn" type="submit">Create account</button>
+  </form>
+  <p class="note">Already registered? <a href="{{ url_for('login') }}">Log in</a></p>
+</div>
+
+{% if result %}
+<div class="success" id="key-result">
+  <h2 style="margin-top:0;">Account created for {{ result.name }} ({{ result.role }})</h2>
+  <div class="check"><span class="mark">&#10003;</span>
+    <span>RSA key pair generated (primes checked with Miller–Rabin) —
+    modulus n is {{ result.rsa_bits }} bits{% if result.weak %} (WEAK test key){% endif %},
+    generated in {{ "%.2f"|format(result.rsa_time) }} s</span></div>
+  {% if result.is_teacher %}
+  <div class="check"><span class="mark">&#10003;</span>
+    <span>ElGamal key pair generated for signing —
+    generated in {{ "%.2f"|format(result.elgamal_time) }} s</span></div>
+  {% endif %}
+  <a class="btn teal" href="{{ url_for('dashboard') }}">Go to my screen</a>
+</div>
+{% endif %}
+{% endblock %}
