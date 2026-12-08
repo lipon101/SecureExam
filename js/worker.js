@@ -41,18 +41,37 @@ self.onmessage = async function (ev) {
   const msg = ev.data;
   try {
     if (msg.type === "keygen") {
+      // Candidate counter: generatePrime's yieldHook fires once per
+      // REJECTED candidate, so the exact number of candidates tested is
+      // (hook calls + number of primes successfully generated).
+      let rejected = 0;
+      let lastPost = 0;
+      const countingHook = async () => {
+        rejected += 1;
+        const t = performance.now();
+        if (t - lastPost >= 30) {
+          lastPost = t;
+          self.postMessage({
+            type: "keygen_progress", jobId: msg.jobId,
+            candidatesRejected: rejected,
+          });
+        }
+      };
       // RSA key pair (weak 24-bit primes for the Test Controller option)
       let t0 = performance.now();
       const rsa = msg.weak
-        ? await RSA.generateKeypair({ primeBits: 24 })
-        : await RSA.generateKeypair({ bits: 2048 });
+        ? await RSA.generateKeypair({ primeBits: 24, yieldHook: countingHook })
+        : await RSA.generateKeypair({ bits: 2048, yieldHook: countingHook });
       const rsaTime = (performance.now() - t0) / 1000;
+      const rsaCandidates = rejected + 2; // two primes were accepted
       // ElGamal key pair for teachers only
-      let elg = null, elgamalTime = null;
+      let elg = null, elgamalTime = null, elgamalCandidates = null;
       if (msg.isTeacher) {
+        rejected = 0;
         t0 = performance.now();
-        elg = await ELG.generateKeypair(512);
+        elg = await ELG.generateKeypair(512, countingHook);
         elgamalTime = (performance.now() - t0) / 1000;
+        elgamalCandidates = rejected + 1; // one prime was accepted
       }
       self.postMessage({
         type: "keygen_result",
@@ -63,6 +82,8 @@ self.onmessage = async function (ev) {
         elgamalPrivate: elg ? intsToStrs(elg.privateKey) : null,
         rsaTime: rsaTime,
         elgamalTime: elgamalTime,
+        rsaCandidatesTested: rsaCandidates,
+        elgamalCandidatesTested: elgamalCandidates,
       });
     } else if (msg.type === "attack") {
       const n = BigInt(msg.n);

@@ -24,10 +24,13 @@
 
   /* Try to factor n by trial division with odd divisors up to sqrt(n).
    * options: { timeLimit (s, default 60), progress(divisions, elapsed),
-   *            yieldHook } — yieldHook is awaited at each progress point
-   * so a main-thread fallback can repaint; the Worker passes null.
+   *            yieldHook, shouldStop } — yieldHook is awaited at each
+   * progress point so a main-thread fallback can repaint; the Worker
+   * passes null. shouldStop (optional) is polled at each progress point
+   * and ends the search early with stoppedBy "user".
    * Returns {factored, p, q, divisions, elapsed, stoppedBy} with
-   * stoppedBy "found" | "timeout" | "exhausted" (same as Python). */
+   * stoppedBy "found" | "timeout" | "exhausted" | "user" (the first
+   * three are the same as Python). */
   async function trialDivisionFactor(n, options) {
     options = options || {};
     const timeLimit = options.timeLimit === undefined ? 60.0 : options.timeLimit;
@@ -52,6 +55,10 @@
         const elapsed = nowSeconds() - start;
         if (yieldHook) await yieldHook(divisions, elapsed);
         else if (progress) progress(divisions, elapsed);
+        if (options.shouldStop && options.shouldStop()) {
+          return { factored: false, p: null, q: null, divisions: divisions,
+                   elapsed: elapsed, stoppedBy: "user" };
+        }
         if (elapsed >= timeLimit) {
           return { factored: false, p: null, q: null, divisions: divisions,
                    elapsed: elapsed, stoppedBy: "timeout" };

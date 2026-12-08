@@ -3,19 +3,161 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SecureExam</title>
+<title>SecureExam — see encryption work, live</title>
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-<div class="wrap">
-  <div class="topbar hidden" id="topbar">
-    <span class="who" id="who"></span>
-    <a id="logout-link">Log out</a>
+
+<header class="site-head">
+  <div class="head-in">
+    <a class="brand" href="#" data-nav="home" aria-label="SecureExam home">
+      <svg class="brand-mark" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9.4-8 11C7.4 20.4 4 16 4 11V5l8-3z" fill="none" stroke="#0E7A5F" stroke-width="1.8"/><path d="M8.5 12l2.4 2.4L15.6 9.6" fill="none" stroke="#13294B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="brand-name">SecureExam</span>
+    </a>
+    <nav class="main-nav" aria-label="Main">
+      <button type="button" class="nav-link" data-nav="home">Home</button>
+      <button type="button" class="nav-link" data-nav="demo">Guided demo</button>
+      <button type="button" class="nav-link" data-nav="labs">Labs</button>
+      <button type="button" class="nav-link" data-nav="screens">Screens</button>
+    </nav>
+    <div class="topbar hidden" id="topbar">
+      <span class="who" id="who"></span>
+      <a id="logout-link">Log out</a>
+    </div>
   </div>
-  <div id="flash-area"></div>
+  <div class="head-in">
+    <ol class="pipeline" id="pipeline" aria-label="The four stages">
+      <li data-stage="register"><span class="pnode">1</span><span class="plabel">Register<em>keys are generated</em></span></li>
+      <li data-stage="upload"><span class="pnode">2</span><span class="plabel">Upload<em>hash · sign · encrypt</em></span></li>
+      <li data-stage="verify"><span class="pnode">3</span><span class="plabel">Verify<em>decrypt · check</em></span></li>
+      <li data-stage="attack"><span class="pnode">4</span><span class="plabel">Attack<em>try to break it</em></span></li>
+    </ol>
+  </div>
+</header>
+
+<div class="wrap">
+  <div id="flash-area" role="status"></div>
+
+  <!-- ======================= HOME ======================= -->
+  <section class="view" id="view-home">
+    <div class="kicker">CSE 446 · Cryptography in your hands</div>
+    <h1 class="display">Send an exam paper<br>no one else can read.</h1>
+    <p class="sub">Every step on this page is computed live in your browser —
+    real keys, real encryption, real attacks. Nothing is precomputed.</p>
+    <div class="cta-row">
+      <button class="btn big teal" id="home-demo">Run the full demo</button>
+      <button class="btn big ghost" id="home-register">Create account</button>
+      <button class="btn big ghost" id="home-login">Log in</button>
+      <button class="btn big ghost hidden" id="home-dashboard">Go to my screen</button>
+    </div>
+    <p class="note" id="home-next">New here? Run the full demo — it registers all
+    four users, sends a paper, verifies it, tampers a copy and hands you the
+    Attacker screen, all with real values.</p>
+
+    <h2>Hands-on labs</h2>
+    <div class="lab-cards">
+      <button type="button" class="lab-card" data-nav="labs" data-lab="hash">
+        <span class="lab-card-title">Hash Lab</span>
+        <span class="lab-card-sub">Change one character. Watch all of SHA-256 change.</span>
+      </button>
+      <button type="button" class="lab-card" data-nav="labs" data-lab="rsa">
+        <span class="lab-card-title">RSA Lab</span>
+        <span class="lab-card-sub">Your own p, q, e — keys, encryption and CRT decryption, step by step.</span>
+      </button>
+      <button type="button" class="lab-card" data-nav="labs" data-lab="attack">
+        <span class="lab-card-title">Attack Lab</span>
+        <span class="lab-card-sub">Generate a weak key, then factor it live and recover the paper.</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- ======================= GUIDED DEMO ======================= -->
+  <section class="view hidden" id="view-demo">
+    <div class="kicker">Guided demo</div>
+    <h1>The whole system, run in front of you</h1>
+    <p class="sub">Real accounts, real keys, a real paper — watch each value
+    appear as it is computed. Demo password for every account:
+    <span class="mono">demo1234</span></p>
+    <div class="card">
+      <button class="btn teal" id="demo-run" type="button">Run the full demo</button>
+      <span class="note" id="demo-status">Takes about ten seconds — key generation is real work.</span>
+      <div id="demo-log" class="demo-log"></div>
+      <div id="demo-finish" class="hidden">
+        <p><b>Demo complete.</b> You are signed in as the Demo Attacker and the
+        Test Controller's paper is selected — press <b>Try to break</b> and watch it fall.</p>
+        <button class="btn" id="demo-to-attacker" type="button">Continue to the Attacker screen</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= LABS ======================= -->
+  <section class="view hidden" id="view-labs">
+    <div class="kicker">Labs</div>
+    <h1>Hands-on labs</h1>
+    <p class="sub">Every number below is computed live by the same code the system uses.</p>
+
+    <div class="card lab" id="lab-hash">
+      <h2>Hash Lab — the avalanche effect</h2>
+      <label for="hl-input">Text to hash</label>
+      <textarea id="hl-input" rows="3">CSE 446 Final Examination</textarea>
+      <div class="kv"><span class="k">SHA-256</span>
+        <span class="v mono" id="hl-hash">…</span>
+        <button type="button" class="icon-btn" data-copy-target="hl-hash" title="Copy hash" aria-label="Copy hash"><svg viewBox="0 0 24 24" width="15" height="15"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 15V6a2 2 0 0 1 2-2h9" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
+      </div>
+      <button class="btn small teal" id="hl-change" type="button">Change one character</button>
+      <div id="hl-compare" class="hidden">
+        <div class="kv"><span class="k">Before</span><span class="v mono" id="hl-a"></span></div>
+        <div class="kv"><span class="k">After</span><span class="v mono" id="hl-b"></span></div>
+        <p class="note" id="hl-diff-line"></p>
+      </div>
+    </div>
+
+    <div class="card lab" id="lab-rsa">
+      <h2>RSA Lab — small numbers, every step shown</h2>
+      <div class="grid3">
+        <div><label for="rl-p">Prime p</label><input type="text" id="rl-p" inputmode="numeric" value="61"></div>
+        <div><label for="rl-q">Prime q</label><input type="text" id="rl-q" inputmode="numeric" value="53"></div>
+        <div><label for="rl-e">Public exponent e</label><input type="text" id="rl-e" inputmode="numeric" value="17"></div>
+      </div>
+      <div id="rl-msgs" class="lab-msgs" aria-live="polite"></div>
+      <button class="btn small teal" id="rl-compute" type="button">Compute the keys</button>
+      <div id="rl-keys"></div>
+      <div id="rl-crypt" class="hidden">
+        <div class="grid3">
+          <div><label for="rl-m">Message number m (0 ≤ m &lt; n)</label><input type="text" id="rl-m" inputmode="numeric" value="65"></div>
+        </div>
+        <div id="rl-m-msgs" class="lab-msgs" aria-live="polite"></div>
+        <button class="btn small" id="rl-encrypt" type="button">Encrypt: c = m<sup>e</sup> mod n</button>
+        <div id="rl-c-out"></div>
+        <button class="btn small" id="rl-decrypt" type="button">Decrypt with CRT</button>
+        <div id="rl-crt-out"></div>
+      </div>
+    </div>
+
+    <div class="card lab" id="lab-attack">
+      <h2>Attack Lab — factor a real weak key</h2>
+      <label for="al-bits">Weak modulus size</label>
+      <select id="al-bits">
+        <option value="24">24-bit n (two 12-bit primes)</option>
+        <option value="32" selected>32-bit n (two 16-bit primes)</option>
+        <option value="40">40-bit n (two 20-bit primes)</option>
+        <option value="48">48-bit n (two 24-bit primes)</option>
+      </select>
+      <button class="btn small teal" id="al-gen" type="button">Generate weak key &amp; encrypt a paper</button>
+      <div id="al-status"></div>
+      <div id="al-live" class="livebox hidden"></div>
+      <div id="al-result"></div>
+      <hr class="sep">
+      <p class="note">Same attack, real key: a fresh 2048-bit RSA key, generated live, attacked for the full 60 seconds.</p>
+      <button class="btn small danger" id="al-real-run" type="button">Generate a real 2048-bit key and attack it</button>
+      <div id="al-real-live" class="livebox hidden"></div>
+      <div id="al-real-result"></div>
+    </div>
+    <p class="note">Lab keys are generated fresh on this page and kept only in this page — nothing is stored.</p>
+  </section>
 
   <!-- ======================= LOGIN ======================= -->
-  <section class="view" id="view-login">
+  <section class="view hidden" id="view-login">
     <div class="kicker">SecureExam</div>
     <h1>Log in</h1>
     <p class="sub">A system that sends an exam question paper from the teacher to the
@@ -24,6 +166,7 @@
       <form id="login-form">
         <label for="login-username">Account</label>
         <select id="login-username" name="username"></select>
+        <p class="note hidden" id="login-empty">No accounts yet — create one, or run the guided demo.</p>
         <label for="login-password">Password</label>
         <input type="password" id="login-password" name="password" required>
         <button class="btn" type="submit">Log in</button>
@@ -36,9 +179,9 @@
   <section class="view hidden" id="view-register">
     <div class="kicker">Screen 1</div>
     <h1>Register and get your keys</h1>
-    <p class="sub">Create an account. Your RSA key pair is generated with our own
-    Miller–Rabin prime generator; teachers also get an ElGamal key pair for signing.
-    Public keys are saved on the server; private keys stay with the user.</p>
+    <p class="sub">Your RSA key pair is generated with our own Miller–Rabin prime
+    generator; teachers also get an ElGamal key pair for signing. Public keys are
+    saved on the server; private keys stay with the user.</p>
     <div class="card">
       <form id="register-form">
         <label for="reg-name">Full name</label>
@@ -51,8 +194,8 @@
         </select>
         <label for="reg-password">Password</label>
         <input type="password" id="reg-password" name="password" required>
-        <label style="font-weight:400; color:#5A6B7A;">
-          <input type="checkbox" id="reg-weak" name="weak_key" value="yes" style="width:auto;">
+        <label class="checkline">
+          <input type="checkbox" id="reg-weak" name="weak_key" value="yes">
           Test Controller option — generate a WEAK RSA key from two 24-bit primes
           (about 48-bit n). Only for the Exam Controller role; used in the
           security evaluation so the attacker attack can succeed.
@@ -72,13 +215,17 @@
     <div class="kicker">Screen 2</div>
     <h1>Teacher uploads a question paper</h1>
     <p class="sub">The paper is hashed, signed, and encrypted before it leaves this
-    screen. Only the encrypted paper is ever stored on the server.</p>
+    screen. Only the encrypted paper is ever stored.</p>
     <div class="card">
       <form id="upload-form">
         <label for="paper">Question paper</label>
-        <input type="file" id="paper" name="paper" required>
+        <input type="file" id="paper" name="paper">
+        <p class="note">…or use the built-in sample paper:
+          <button type="button" class="linklike" id="use-sample">CSE446_Final_Paper.txt</button>
+          <span class="note" id="sample-chosen"></span></p>
         <label for="receiver">Send to</label>
         <select id="receiver" name="receiver"></select>
+        <p class="note hidden" id="teacher-empty">No Exam Controller exists yet — register one first (or run the guided demo).</p>
         <button class="btn" type="submit" id="upload-submit">Upload securely</button>
       </form>
     </div>
@@ -89,11 +236,11 @@
   <section class="view hidden" id="view-controller">
     <div class="kicker">Screen 3</div>
     <h1>Exam controller opens and checks a paper</h1>
-    <p class="sub">Every paper sent to you is listed here. Its status is worked out
-    fresh each time by decrypting it and checking the hash and the ElGamal
-    signature — a paper that fails is marked Tampered and cannot be opened.</p>
+    <p class="sub">Status is worked out fresh each time by decrypting the paper and
+    checking the hash and the ElGamal signature — a paper that fails is marked
+    Tampered and cannot be opened.</p>
     <div class="card">
-      <h2 style="margin-top:0;">Received papers</h2>
+      <h2 class="card-h">Received papers</h2>
       <div id="controller-rows"></div>
       <p class="note">The “Test: make tampered copy” button is a clearly labelled test
       action: it copies a stored encrypted paper and flips one byte in the copy, so a
@@ -116,21 +263,19 @@
     <div class="card">
       <label for="atk-paper">Intercepted message</label>
       <select id="atk-paper"></select>
+      <p class="note hidden" id="atk-empty">No papers yet — upload one as a Teacher first, or run the guided demo.</p>
       <div id="atk-detail"></div>
-      <div class="progress hidden" id="atk-progress">
-        <span class="spinner"></span><span id="atk-progress-text">Trying to break…</span>
-      </div>
+      <div id="atk-live" class="livebox hidden"></div>
       <div id="atk-result"></div>
       <div id="atk-history"></div>
     </div>
   </section>
 
   <div class="footer">
-    SecureExam — web edition. This static version runs entirely in your browser:
-    in this web edition each visitor's demo data (accounts, keys and papers) is
-    stored only in their own browser (localStorage), and nothing is sent to a
-    server. Hand-written RSA (Miller–Rabin prime generation + CRT decryption)
-    and ElGamal signature in JavaScript; AES-128-CBC and SHA-256 via WebCrypto.
+    SecureExam — web edition. Everything runs in your browser: each visitor's demo
+    data (accounts, keys and papers) is stored only in their own browser
+    (localStorage); nothing is sent to a server. RSA (Miller–Rabin + CRT) and the
+    ElGamal signature are hand-written JavaScript; AES-128-CBC and SHA-256 run via WebCrypto.
   </div>
 </div>
 
