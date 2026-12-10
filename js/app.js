@@ -147,6 +147,37 @@
     }
   });
 
+  /* ---------------- inspector: collapsed by default ----------------
+   * The inspector records everything from page load; it is only
+   * shown when the presenter opens it. On narrow screens it opens
+   * as the full Activity screen instead of a side column. */
+  let inspectorOpen = false;
+  function applyInspector() {
+    const narrow = window.innerWidth <= 1180;
+    document.body.classList.toggle("inspector-open",
+      inspectorOpen && !narrow);
+    document.body.classList.toggle("show-activity",
+      inspectorOpen && narrow);
+    const btn = $("inspector-toggle");
+    if (btn) {
+      btn.textContent = inspectorOpen
+        ? "Hide what is happening inside"
+        : "See what is happening inside";
+      btn.setAttribute("aria-expanded", String(inspectorOpen));
+    }
+    document.querySelectorAll('.side-nav [data-view="activity"]')
+      .forEach((b) => b.classList.toggle("active",
+        inspectorOpen && narrow));
+    if (inspectorOpen) {
+      const log = $("inspector-log");
+      if (log) log.scrollTop = log.scrollHeight;
+    }
+  }
+  function setInspectorOpen(open) {
+    inspectorOpen = open;
+    applyInspector();
+  }
+
   /* ---------------- session / sidebar user / flash ---------------- */
 
   function currentUser() {
@@ -216,22 +247,28 @@
     "view-attacker": "attack",
   };
   const VIEW_NAV = {
-    "view-accounts": "accounts", "view-teacher": "send",
+    "view-home": "home",
+    "view-accounts": "accounts", "view-walkthrough": "walkthrough",
+    "view-teacher": "send",
     "view-controller": "received", "view-open": "received",
     "view-attacker": "attacker", "view-labs": "labs",
   };
 
   function showView(id) {
-    document.body.classList.remove("show-activity");
+    if (document.body.classList.contains("show-activity")) {
+      inspectorOpen = false;
+    }
     document.querySelectorAll(".view").forEach((v) =>
       v.classList.add("hidden"));
     $(id).classList.remove("hidden");
     activeStage = id === "view-accounts" && flowStage
-      ? flowStage : (VIEW_STAGE[id] || null);
+      ? flowStage : (id === "view-walkthrough" ? wtStage()
+                                             : (VIEW_STAGE[id] || null));
     document.querySelectorAll(".side-nav [data-view]").forEach((b) =>
       b.classList.toggle("active", b.dataset.view === VIEW_NAV[id]));
     renderTopbar();
     refreshPipeline();
+    applyInspector();
     window.scrollTo(0, 0);
   }
 
@@ -456,14 +493,14 @@
       let html = '<h2 style="margin-top:0;">Account created for ' +
         esc(name) + " (" + esc(role) + ")</h2>";
       html += '<div class="check"><span class="mark">&#10003;</span><span>' +
-        "RSA key pair generated (primes checked with Miller–Rabin) — " +
+        "Keys made — primes checked with the Miller–Rabin test (RSA) — " +
         "modulus n is " + user.rsa_bits + " bits" +
         (weak ? " (small training key)" : "") +
         ", generated in " + keys.rsaTime.toFixed(2) + " s · " +
         fmtInt(keys.rsaCandidatesTested) + " candidates tested</span></div>";
       if (role === "Teacher") {
         html += '<div class="check"><span class="mark">&#10003;</span><span>' +
-          "ElGamal key pair generated for signing — generated in " +
+          "Signing key made (ElGamal) — generated in " +
           keys.elgamalTime.toFixed(2) + " s · " +
           fmtInt(keys.elgamalCandidatesTested) +
           " candidates tested</span></div>";
@@ -508,7 +545,7 @@
       return;
     }
     let html = '<div class="table-scroll"><table><tr><th>Name</th>' +
-      "<th>Role</th><th>RSA modulus</th><th>Registered</th></tr>";
+      "<th>Role</th><th>Key size (RSA)</th><th>Registered</th></tr>";
     for (const u of store.users) {
       html += "<tr><td>" + esc(u.name) + "</td><td>" + esc(roleNote(u)) +
         "</td><td>" + u.rsa_bits + " bits</td><td>" +
@@ -568,7 +605,7 @@
     let t0 = performance.now();
     const digest = await AES.sha256(plain);
     const hashHex = BM.bytesToHex(digest);
-    await addStep(stepRow("SHA-256 hash computed", trunc(hashHex, 24, 8),
+    await addStep(stepRow("Fingerprint made (SHA-256)", trunc(hashHex, 24, 8),
       performance.now() - t0, hashHex));
     if (INS) {
       INS.add("hash", "SHA-256 of " + esc(filename) + " = " +
@@ -583,7 +620,7 @@
     const hashInt = BM.bytesToBigInt(digest);
     const sig = ELG.sign(hashInt, elgPriv);
     const r = sig[0], s = sig[1];
-    await addStep(stepRow("Hash signed with ElGamal",
+    await addStep(stepRow("Fingerprint signed (ElGamal)",
       "(r, s) = (" + trunc(r, 14, 6) + ", " + trunc(s, 14, 6) + ")",
       performance.now() - t0, "r = " + r + "\ns = " + s));
     if (INS) {
@@ -598,7 +635,7 @@
     const aesKey = AES.newKey();
     const iv = AES.newIv();
     const ciphertext = await AES.encrypt(plain, aesKey, iv);
-    await addStep(stepRow("Paper encrypted with AES",
+    await addStep(stepRow("Paper locked (AES)",
       "fresh random 16-byte key, AES-128-CBC", performance.now() - t0));
     if (INS) {
       INS.add("aes", "AES-128 encrypted " + fmtInt(plain.length) +
@@ -617,7 +654,7 @@
       ? 4 // small 48-bit n -> four 4-byte blocks
       : RSA.blockSizeFor(recvPub.n, aesKey.length);
     const encKeyBlocks = RSA.wrapKey(aesKey, recvPub, blockSize);
-    await addStep(stepRow("AES key encrypted with RSA",
+    await addStep(stepRow("Paper's key locked (RSA)",
       "controller's public key · " + encKeyBlocks.length +
       " block(s) of " + blockSize + " byte(s)", performance.now() - t0));
     if (INS) {
@@ -712,14 +749,14 @@
     let plain;
     try {
       const aesKey = RSA.unwrapKey(blocks, rsaPriv, 16, paper.block_size, true);
-      steps.push({ label: "AES key decrypted with RSA (using CRT)", ok: true });
+      steps.push({ label: "Paper's key unlocked (RSA, CRT shortcut)", ok: true });
       if (INS && logIt) {
         INS.add("unwrap", "AES key decrypted with RSA (CRT) for " +
           esc(paper.filename) + " by " + esc(controllerUser.name),
           { full: "AES key = " + BM.bytesToHex(aesKey) });
       }
       plain = await AES.decrypt(ciphertext, aesKey, iv);
-      steps.push({ label: "Paper decrypted with AES", ok: true });
+      steps.push({ label: "Paper unlocked (AES)", ok: true });
       if (INS && logIt) {
         INS.add("decrypt", "Paper decrypted with AES: " +
           fmtInt(ciphertext.length) + " bytes → " + fmtInt(plain.length) +
@@ -727,7 +764,7 @@
       }
     } catch (e) {
       steps.push({
-        label: "Decryption failed - the stored paper could not be opened",
+        label: "Unlocking failed — the stored paper could not be opened",
         ok: false,
       });
       if (INS && logIt) {
@@ -767,11 +804,11 @@
     localStorage.setItem(VERIFY_FLAG, "1");
     if (hashOk && sigOk) {
       steps.push({
-        label: "Hash matches and ElGamal signature is valid", ok: true,
+        label: "Fingerprint matches and the teacher's stamp is good (ElGamal)", ok: true,
       });
       return { status: "Verified", steps: steps, plain: plain };
     }
-    steps.push({ label: "Hash or ElGamal signature check FAILED", ok: false });
+    steps.push({ label: "Fingerprint or stamp check FAILED", ok: false });
     if (INS && logIt) {
       INS.add("refused", "Opening " + esc(paper.filename) +
         " refused: a check failed, so the paper stays closed.");
@@ -1122,16 +1159,16 @@
       ? BigInt(receiver.rsa_public.n).toString(16) : "";
     let html = "<h2>Intercepted: " + esc(paper.filename) + "</h2>" +
       '<div class="table-scroll"><table>';
-    html += '<tr><th style="width:210px;">Encrypted paper</th><td class="mono">' +
+    html += '<tr><th style="width:210px;">Locked paper</th><td class="mono">' +
       esc(trunc(encHex, 72, 24)) + '<br><span class="note">(' +
       (encHex.length / 2) + " bytes of ciphertext, AES-128-CBC; IV sent " +
       "with it: " + esc(paper.iv_hex) + " — the IV travels with the " +
       "ciphertext and is not a secret)</span></td></tr>";
-    html += '<tr><th>Encrypted AES key</th><td class="mono">' +
+    html += '<tr><th>Locked key (AES key, RSA)</th><td class="mono">' +
       paper.enc_key_blocks.map((b) => esc(trunc(b, 28, 10))).join(", ") +
       '<br><span class="note">(' + paper.enc_key_blocks.length +
       " RSA block(s), " + paper.block_size + "-byte blocks)</span></td></tr>";
-    html += '<tr><th>Controller public key</th><td class="mono">n (' +
+    html += '<tr><th>Controller\'s public key</th><td class="mono">n (' +
       (receiver ? receiver.rsa_bits : 0) + " bits) = " +
       esc(trunc(nHex, 64, 20)) + ", e = " +
       (receiver ? receiver.rsa_public.e : "") + "</td></tr>";
@@ -1163,10 +1200,10 @@
         '<tr><th>q</th><td class="mono">' + esc(res.q) + "</td></tr>" +
         '<tr><th>&phi;(n)</th><td class="mono">' + esc(res.phi) + "</td></tr>" +
         '<tr><th>d</th><td class="mono">' + esc(res.d) + "</td></tr>" +
-        '<tr><th>Recovered AES key</th><td class="mono">' +
+        '<tr><th>Paper’s key, recovered (AES)</th><td class="mono">' +
         esc(res.aesKeyHex) + "</td><td>" +
         copyBtn(res.aesKeyHex, "Copy AES key") + "</td></tr></table></div>";
-      html += "<h2>Recovered paper</h2>" +
+      html += "<h2>Paper read by the attacker</h2>" +
         '<pre class="paper" id="recovered-paper">' +
         esc(res.recoveredPaper) + "</pre>" +
         downloadBtn("recovered_paper.txt", res.recoveredPaper,
@@ -1375,6 +1412,745 @@
     } finally {
       btn.disabled = false;
       flowRunning = false;
+    }
+  }
+
+  /* ---------------- Step by step (presenter walkthrough) ----------------
+   * A slow, presenter-controlled version of the whole story: twelve
+   * steps, one button each, nothing happens until it is pressed.
+   * Every action uses the same real code paths as the manual screens
+   * (createAccount, the upload stages, verifyPaper, runAttackLive),
+   * and every action writes its normal entries to the inspector.
+   * State is kept in memory, so the presenter can move back and
+   * forth without redoing finished steps. */
+
+  const WT_PW = "walkthrough1234";
+  const WT_PEOPLE = {
+    teacher: { name: "Ms. Sharmin Akter", role: "Teacher", weak: false },
+    controller: { name: "Rakibul Islam", role: "Exam Controller", weak: false },
+    training: { name: "Nusrat Jahan", role: "Exam Controller", weak: true },
+    attacker: { name: "Hasan Mahmud", role: "Attacker", weak: false },
+  };
+
+  const WT_STEPS = [
+    {
+      title: "The teacher gets her keys",
+      intro: "Ms. Sharmin Akter is the teacher. She needs two keys: a " +
+        "public key, like a padlock anyone can use, and a private key " +
+        "that only she holds. The system will make both keys now.",
+      action: "Create the teacher's account",
+      what: "The system tested random numbers until it found two very " +
+        "large prime numbers. Those primes made her RSA key pair, and " +
+        "a second key pair was made for signing.",
+      say: "The system tested random numbers until it found two very " +
+        "large prime numbers, and those primes make the teacher's " +
+        "personal key pair.",
+    },
+    {
+      title: "The controller gets his keys",
+      intro: "Rakibul Islam is the exam controller. He is the person " +
+        "who should receive the paper. He also needs a public padlock " +
+        "key and a private key.",
+      action: "Create the controller's account",
+      what: "Rakibul now has his own RSA key pair. The teacher will " +
+        "later lock the paper's key with his public key.",
+      say: "The controller gets his own key pair, so only he can " +
+        "unlock what the teacher sends him.",
+    },
+    {
+      title: "Two more people join",
+      intro: "Two more people join. Nusrat Jahan is another " +
+        "controller, but her key is deliberately small so we can test " +
+        "it later. Hasan Mahmud is the attacker, who will try to read " +
+        "the paper without permission.",
+      action: "Create both accounts",
+      what: "Nusrat's key is small on purpose, so we can see what " +
+        "happens with a weak key. Hasan has an account too, but he " +
+        "will only see the locked paper.",
+      say: "Nusrat gets a deliberately small key for later testing, " +
+        "and Hasan is the attacker who must not read the paper.",
+    },
+    {
+      title: "Meet the paper",
+      intro: "This is the exam paper for this run: the CSE 446 final " +
+        "exam. First, look at what is inside it.",
+      action: "Use this paper",
+      what: "The paper is ready to send. Nothing has been locked or " +
+        "changed yet.",
+      say: "This is the exam paper we will protect, and right now it " +
+        "is still plain, readable text.",
+    },
+    {
+      title: "Make the fingerprint (SHA-256)",
+      intro: "A fingerprint here is a short code made from the whole " +
+        "paper. It is called a hash. Even a tiny change to the paper " +
+        "makes a completely different code.",
+      action: "Make the fingerprint",
+      what: "The system read every byte of the paper and made one " +
+        "256-bit fingerprint. This fingerprint will be used to check " +
+        "the paper later.",
+      say: "The fingerprint is made from the whole paper, so any " +
+        "later change will be easy to spot.",
+    },
+    {
+      title: "Sign the fingerprint (ElGamal)",
+      intro: "Now the teacher signs the fingerprint. A signature here " +
+        "is a stamp made with her private signing key. Anyone can " +
+        "check the stamp, but only she could make it.",
+      action: "Sign the fingerprint",
+      what: "The fingerprint now carries the teacher's stamp. If the " +
+        "fingerprint changes later, this stamp will not match it.",
+      say: "The teacher stamps the fingerprint with her private key, " +
+        "which proves the paper came from her.",
+    },
+    {
+      title: "Lock the paper (AES)",
+      intro: "Now the paper itself is locked. The system makes a " +
+        "brand-new random key for this paper only. This kind of lock " +
+        "is called AES.",
+      action: "Lock the paper",
+      what: "The readable paper is now locked bytes that mean nothing " +
+        "without the key. A new key was made for this paper only, " +
+        "and it will not be reused.",
+      say: "The paper is locked with a brand-new random key, so the " +
+        "stored copy cannot be read.",
+    },
+    {
+      title: "Lock the key and send it (RSA)",
+      intro: "The paper's key also needs protection. The system locks " +
+        "that key with the controller's public padlock key. Only the " +
+        "controller's private key can unlock it.",
+      action: "Lock the key and send it",
+      what: "The locked paper is now stored, and only the locked " +
+        "copy is kept. A second locked copy was also made for " +
+        "Nusrat, whose small key needs the paper's key in four " +
+        "small pieces.",
+      say: "Only the locked paper is stored, and its key is locked " +
+        "so only the controller can open it.",
+    },
+    {
+      title: "The controller opens it",
+      intro: "Rakibul opens the paper. First he unlocks the paper's " +
+        "key with his private key. Then he checks the fingerprint " +
+        "and the teacher's stamp.",
+      action: "Open and check the paper",
+      what: "The fingerprint matches and the teacher's stamp is " +
+        "good. That is why the paper is marked Verified and shown.",
+      say: "The controller unlocked the paper and both checks " +
+        "passed, so we know it is unchanged and really from the " +
+        "teacher.",
+    },
+    {
+      title: "Someone changes one byte",
+      intro: "Now we make a copy and change exactly one byte in the " +
+        "copy. The original paper is not touched. Then the " +
+        "controller tries to open the changed copy.",
+      action: "Change one byte and try to open it",
+      what: "The changed copy gives a different fingerprint, so the " +
+        "teacher's stamp does not match. The system refuses to " +
+        "open it.",
+      say: "Changing just one byte breaks the fingerprint check, so " +
+        "the system refuses the paper.",
+    },
+    {
+      title: "The attacker breaks the small key",
+      intro: "Hasan, the attacker, sees only the locked paper, the " +
+        "locked key, and Nusrat's public key. Her key is small, so " +
+        "he tries to split her public number back into its two " +
+        "primes. This splitting is called factoring.",
+      action: "Attack the small key",
+      what: "Hasan split the small public number and rebuilt the " +
+        "private key from it. With that, he recovered the paper's " +
+        "key and read the paper.",
+      say: "A small key can be split back into its primes, and then " +
+        "the whole paper falls open.",
+    },
+    {
+      title: "The attacker tries the real key",
+      intro: "Now Hasan tries the same attack on Rakibul's real key. " +
+        "This key is 2,048 bits, which is far larger. You may stop " +
+        "the attack at any time; even the full 60 seconds is not " +
+        "enough, and the full job needs about 2^1024 divisions.",
+      action: "Attack the real key",
+      what: "Sixty seconds passed and the real public number is " +
+        "still in one piece. The paper stays locked.",
+      whatStopped: "You stopped the attack before the 60-second " +
+        "limit, so this run alone does not prove the full result. " +
+        "The counter still shows how far the attack got.",
+      say: "The real key is so large that this attack cannot split " +
+        "it in any useful time.",
+    },
+  ];
+
+  function wtFresh() {
+    return { step: 1, done: {}, results: {}, data: {}, busy: false };
+  }
+  let wt = wtFresh();
+
+  function wtStage() {
+    if (wt.step <= 3) return "register";
+    if (wt.step <= 8) return "upload";
+    if (wt.step <= 10) return "verify";
+    return "attack";
+  }
+
+  function wtUser(key) {
+    const store = STORE.loadStore();
+    return store.users.find((u) => u.name === WT_PEOPLE[key].name) || null;
+  }
+
+  /* Remove the walkthrough accounts, their papers and their recorded
+   * attacks, so a fresh run starts clean. Other accounts (from the
+   * full flow or made by hand) are never touched. */
+  function wtClean() {
+    const names = Object.keys(WT_PEOPLE).map((k) => WT_PEOPLE[k].name);
+    const store = STORE.loadStore();
+    const usernames = store.users
+      .filter((u) => names.indexOf(u.name) !== -1)
+      .map((u) => u.username);
+    store.users = store.users.filter((u) => names.indexOf(u.name) === -1);
+    store.papers = store.papers.filter((p) =>
+      usernames.indexOf(p.sender) === -1 &&
+      usernames.indexOf(p.receiver) === -1);
+    store.attacks = (store.attacks || []).filter((a) =>
+      names.indexOf(a.target_name) === -1);
+    STORE.saveStore(store);
+    try {
+      const privs = JSON.parse(
+        localStorage.getItem("secureexam_private_store_v1") || "{}");
+      usernames.forEach((u) => { delete privs[u]; });
+      localStorage.setItem("secureexam_private_store_v1",
+        JSON.stringify(privs));
+    } catch (e) { /* private store unreadable — nothing to clear */ }
+    if (usernames.indexOf(STORE.getSession()) !== -1) {
+      STORE.setSession(null);
+    }
+    if (flowTestPaperId &&
+        !store.papers.some((p) => p.id === flowTestPaperId)) {
+      flowTestPaperId = null;
+    }
+    renderLogin();
+    renderAccounts();
+    renderTopbar();
+    refreshPipeline();
+  }
+
+  async function wtPublicFingerprint(user) {
+    const d = await AES.sha256(
+      new TextEncoder().encode(user.rsa_public.n));
+    return BM.bytesToHex(d);
+  }
+
+  function wtAccountResult(user, keys, fingerprint) {
+    let html = '<div class="table-scroll"><table>' +
+      '<tr><th style="width:210px;">Account</th><td>' + esc(user.name) +
+      " — " + esc(roleNote(user)) + "</td></tr>" +
+      "<tr><th>RSA modulus</th><td>" + user.rsa_bits + " bits · " +
+      fmtInt(keys.rsaCandidatesTested) + " candidates tested · made in " +
+      keys.rsaTime.toFixed(2) + " s</td></tr>";
+    if (keys.elgamalPublic) {
+      html += "<tr><th>Signing key (ElGamal)</th><td>512-bit prime · " +
+        fmtInt(keys.elgamalCandidatesTested) + " candidates tested · " +
+        "made in " + keys.elgamalTime.toFixed(2) + " s</td></tr>";
+    }
+    html += '<tr><th>Public key fingerprint</th><td class="mono">' +
+      esc(trunc(fingerprint, 24, 8)) + "</td><td>" +
+      copyBtn(fingerprint, "Copy public key fingerprint") +
+      "</td></tr></table></div>";
+    return html;
+  }
+
+  function wtSetStatus(text) {
+    const el = $("wt-status");
+    if (el) el.textContent = text;
+  }
+
+  async function wtMakeAccount(key) {
+    const person = WT_PEOPLE[key];
+    const t0 = performance.now();
+    const onProgress = (msg) => {
+      wtSetStatus("Making keys for " + person.name +
+        " — testing prime candidates, " +
+        fmtInt(msg.candidatesRejected) + " rejected so far · " +
+        ((performance.now() - t0) / 1000).toFixed(1) + " s");
+    };
+    wtSetStatus("Making keys for " + person.name + "…");
+    const made = await createAccount(
+      person.name, person.role, WT_PW, person.weak, onProgress);
+    const fingerprint = await wtPublicFingerprint(made.user);
+    return { user: made.user, keys: made.keys, fingerprint: fingerprint };
+  }
+
+  function wtRecordAttack(receiver, res) {
+    const store = STORE.loadStore();
+    store.attacks = store.attacks || [];
+    store.attacks.push({
+      target_name: receiver.name,
+      n_bits: res.nBits,
+      factored: res.factored,
+      divisions: res.divisions,
+      elapsed: res.factorElapsed,
+      result: res.factored ? "Broken" : "Secure",
+    });
+    STORE.saveStore(store);
+    refreshPipeline();
+  }
+
+  /* One walkthrough action. Returns the result HTML to keep on the
+   * step screen, or null when the step is not finished yet (the
+   * presenter stopped the small-key attack and may try again). */
+  async function wtDoStep(n) {
+    const d = wt.data;
+    if (n === 1) {
+      wtClean();
+      const made = await wtMakeAccount("teacher");
+      d.teacher = made.user;
+      STORE.setSession(made.user.username);
+      renderLogin(); renderAccounts(); renderTopbar(); refreshPipeline();
+      return wtAccountResult(made.user, made.keys, made.fingerprint);
+    }
+    if (n === 2) {
+      const made = await wtMakeAccount("controller");
+      d.controller = made.user;
+      STORE.setSession(made.user.username);
+      renderLogin(); renderAccounts(); renderTopbar(); refreshPipeline();
+      return wtAccountResult(made.user, made.keys, made.fingerprint);
+    }
+    if (n === 3) {
+      const training = await wtMakeAccount("training");
+      d.training = training.user;
+      const attacker = await wtMakeAccount("attacker");
+      d.attacker = attacker.user;
+      STORE.setSession(attacker.user.username);
+      renderLogin(); renderAccounts(); renderTopbar(); refreshPipeline();
+      return wtAccountResult(training.user, training.keys,
+               training.fingerprint) +
+             wtAccountResult(attacker.user, attacker.keys,
+               attacker.fingerprint);
+    }
+    if (n === 4) {
+      d.plain = new TextEncoder().encode(BUILTIN_PAPER);
+      d.filename = BUILTIN_PAPER_NAME;
+      if (INS) {
+        INS.add("paper", "Paper chosen: " + esc(d.filename) + " (" +
+          fmtInt(d.plain.length) + " bytes, plain and readable).");
+      }
+      return '<div class="check"><span class="mark">&#10003;</span>' +
+        "<span><b>" + esc(d.filename) + "</b> is ready — " +
+        fmtInt(d.plain.length) + " bytes, still plain and readable." +
+        "</span></div>";
+    }
+    if (n === 5) {
+      const t0 = performance.now();
+      d.digest = await AES.sha256(d.plain);
+      d.hashHex = BM.bytesToHex(d.digest);
+      const ms = performance.now() - t0;
+      if (INS) {
+        INS.add("hash", "SHA-256 of " + esc(d.filename) + " = " +
+          monoSpan(trunc(d.hashHex, 20, 8)) +
+          " (256-bit fingerprint)", { full: d.hashHex });
+      }
+      return '<div class="table-scroll"><table>' +
+        '<tr><th style="width:210px;">SHA-256 fingerprint</th>' +
+        '<td class="mono" id="wt-hash">' + esc(d.hashHex) + "</td><td>" +
+        copyBtn(d.hashHex, "Copy fingerprint") + "</td></tr>" +
+        "<tr><th>Made in</th><td>" + ms.toFixed(1) + " ms</td></tr>" +
+        "</table></div>";
+    }
+    if (n === 6) {
+      const t0 = performance.now();
+      const teacher = wtUser("teacher");
+      const priv = STORE.loadPrivate(teacher.username);
+      const elgPriv = STORE.strsToInts(priv.elgamal_private);
+      const sig = ELG.sign(BM.bytesToBigInt(d.digest), elgPriv);
+      d.r = sig[0]; d.s = sig[1];
+      const ms = performance.now() - t0;
+      if (INS) {
+        INS.add("sign", "ElGamal signature created by " +
+          esc(teacher.name) + ": r = " +
+          monoSpan(trunc(String(d.r), 16, 6)) + ", s = " +
+          monoSpan(trunc(String(d.s), 16, 6)),
+          { full: "r = " + d.r + "\ns = " + d.s });
+      }
+      return '<div class="table-scroll"><table>' +
+        '<tr><th style="width:210px;">Signature r</th>' +
+        '<td class="mono">' + esc(trunc(String(d.r), 40, 12)) +
+        "</td><td>" + copyBtn(String(d.r), "Copy r") + "</td></tr>" +
+        "<tr><th>Signature s</th>" +
+        '<td class="mono">' + esc(trunc(String(d.s), 40, 12)) +
+        "</td><td>" + copyBtn(String(d.s), "Copy s") + "</td></tr>" +
+        "<tr><th>Made in</th><td>" + ms.toFixed(1) + " ms</td></tr>" +
+        "</table></div>";
+    }
+    if (n === 7) {
+      const t0 = performance.now();
+      d.aesKey = AES.newKey();
+      d.iv = AES.newIv();
+      d.ciphertext = await AES.encrypt(d.plain, d.aesKey, d.iv);
+      const ms = performance.now() - t0;
+      if (INS) {
+        INS.add("aes", "AES-128 encrypted " + fmtInt(d.plain.length) +
+          " bytes → " + fmtInt(d.ciphertext.length) + " bytes (CBC, IV " +
+          monoSpan(trunc(BM.bytesToHex(d.iv), 8, 0)) + ")",
+          { full: "IV = " + BM.bytesToHex(d.iv) +
+            "\nAES key = " + BM.bytesToHex(d.aesKey) +
+            "\nCiphertext (first 64 bytes) = " +
+            BM.bytesToHex(d.ciphertext.slice(0, 64)) + "…" });
+      }
+      return '<div class="table-scroll"><table>' +
+        '<tr><th style="width:210px;">New AES key</th>' +
+        '<td class="mono">' +
+        esc(trunc(BM.bytesToHex(d.aesKey), 8, 4)) +
+        ' <span class="note">(shown shortened — it is a secret)</span>' +
+        "</td></tr>" +
+        '<tr><th>IV</th><td class="mono">' + esc(BM.bytesToHex(d.iv)) +
+        "</td></tr>" +
+        "<tr><th>Paper size</th><td>" + fmtInt(d.plain.length) +
+        " bytes → " + fmtInt(d.ciphertext.length) +
+        " bytes locked</td></tr>" +
+        "<tr><th>Made in</th><td>" + ms.toFixed(1) + " ms</td></tr>" +
+        "</table></div>";
+    }
+    if (n === 8) {
+      const teacher = wtUser("teacher");
+      const controller = wtUser("controller");
+      const training = wtUser("training");
+      STORE.setSession(teacher.username);
+      renderTopbar();
+      const sendTo = (receiver, blockSize) => {
+        const pub = STORE.strsToInts(receiver.rsa_public);
+        const blocks = RSA.wrapKey(d.aesKey, pub, blockSize);
+        if (INS) {
+          INS.add("wrap", "AES key wrapped with RSA (" + blocks.length +
+            " block" + (blocks.length === 1 ? "" : "s") + ") using " +
+            esc(receiver.name) + "'s public key",
+            { full: blocks.map((b) => String(b)).join("\n") });
+        }
+        const store = STORE.loadStore();
+        const paper = {
+          id: BM.bytesToHex(BM.randomBytes(6)),
+          filename: d.filename,
+          sender: teacher.username, sender_name: teacher.name,
+          receiver: receiver.username, receiver_name: receiver.name,
+          enc_paper_hex: BM.bytesToHex(d.ciphertext),
+          iv_hex: BM.bytesToHex(d.iv),
+          enc_key_blocks: blocks.map((b) => String(b)),
+          block_size: blockSize,
+          sha256: d.hashHex,
+          signature: { r: String(d.r), s: String(d.s) },
+          tampered_copy: false,
+          created_at: new Date().toISOString(),
+        };
+        store.papers.push(paper);
+        STORE.saveStore(store);
+        if (INS) {
+          INS.add("paper_stored", "Sealed paper stored for " +
+            esc(receiver.name) + ": " + esc(d.filename) + " (" +
+            fmtSize(d.ciphertext.length) + " of ciphertext, id " +
+            paper.id.slice(0, 6) + ")");
+        }
+        return { paper: paper, blocks: blocks, blockSize: blockSize };
+      };
+      const main = sendTo(controller,
+        RSA.blockSizeFor(BigInt(controller.rsa_public.n), d.aesKey.length));
+      const small = sendTo(training, 4);
+      d.paper = main.paper;
+      d.trainingPaper = small.paper;
+      refreshPipeline();
+      const row = (receiver, sent) =>
+        "<tr><td>" + esc(receiver.name) + "</td><td>" +
+        sent.blocks.length + " block(s) of " + sent.blockSize +
+        " byte(s)</td><td>" + fmtSize(d.ciphertext.length) +
+        " sealed</td><td>id " + esc(sent.paper.id.slice(0, 6)) +
+        "</td></tr>";
+      return '<div class="table-scroll"><table>' +
+        "<tr><th>Sent to</th><th>Locked key</th><th>Stored</th>" +
+        "<th>Paper id</th></tr>" +
+        row(controller, main) + row(training, small) +
+        "</table></div>" +
+        '<div class="check"><span class="mark">&#10003;</span><span>' +
+        "<b>Stored: only the locked paper.</b> The readable paper " +
+        "itself is not kept anywhere.</span></div>";
+    }
+    if (n === 9) {
+      const controller = wtUser("controller");
+      STORE.setSession(controller.username);
+      renderTopbar();
+      const paper = d.paper;
+      const priv = STORE.loadPrivate(controller.username);
+      const rsaPriv = STORE.strsToInts(priv.rsa_private);
+      const rows = [];
+      let t0 = performance.now();
+      const aesKey = RSA.unwrapKey(
+        paper.enc_key_blocks.map((b) => BigInt(b)),
+        rsaPriv, 16, paper.block_size, true);
+      const unwrapMs = performance.now() - t0;
+      rows.push(["Paper's key unlocked with his private key (RSA, CRT shortcut)",
+        unwrapMs.toFixed(1) + " ms"]);
+      if (INS) {
+        INS.add("unwrap", "AES key decrypted with RSA (CRT) for " +
+          esc(paper.filename) + " by " + esc(controller.name),
+          { full: "AES key = " + BM.bytesToHex(aesKey) });
+      }
+      t0 = performance.now();
+      const plain = await AES.decrypt(
+        BM.hexToBytes(paper.enc_paper_hex), aesKey,
+        BM.hexToBytes(paper.iv_hex));
+      const decryptMs = performance.now() - t0;
+      rows.push(["Paper unlocked with that key",
+        fmtInt(paper.enc_paper_hex.length / 2) + " bytes → " +
+        fmtInt(plain.length) + " bytes · " + decryptMs.toFixed(1) +
+        " ms"]);
+      if (INS) {
+        INS.add("decrypt", "Paper decrypted with AES: " +
+          fmtInt(paper.enc_paper_hex.length / 2) + " bytes → " +
+          fmtInt(plain.length) + " bytes");
+      }
+      const digest = await AES.sha256(plain);
+      const recomputed = BM.bytesToHex(digest);
+      const hashOk = recomputed === paper.sha256;
+      rows.push(["Fingerprint worked out again and compared",
+        hashOk ? "matches the signed fingerprint"
+               : "does NOT match the signed fingerprint"]);
+      if (INS) {
+        INS.add("hash_check", "Hash check on " + esc(paper.filename) +
+          ": recomputed " + monoSpan(trunc(recomputed, 20, 8)) +
+          (hashOk ? " — matches the signed fingerprint"
+                  : " — does NOT match the signed fingerprint"),
+          { full: "Recomputed: " + recomputed +
+            "\nSigned:     " + paper.sha256 });
+      }
+      const teacher = wtUser("teacher");
+      const elgPub = STORE.strsToInts(teacher.elgamal_public);
+      const sigOk = ELG.verify(BM.bytesToBigInt(digest),
+        BigInt(paper.signature.r), BigInt(paper.signature.s), elgPub);
+      rows.push(["Teacher's stamp checked",
+        sigOk ? "valid — sent by " + teacher.name : "NOT valid"]);
+      if (INS) {
+        INS.add("sig_check", "Signature check on " +
+          esc(paper.filename) + ": " + (sigOk
+            ? "ElGamal signature is valid — sent by " + esc(teacher.name)
+            : "ElGamal signature is NOT valid"),
+          { full: "r = " + paper.signature.r +
+            "\ns = " + paper.signature.s });
+      }
+      localStorage.setItem(VERIFY_FLAG, "1");
+      refreshPipeline();
+      const ok = hashOk && sigOk;
+      let html = rows.map((r) =>
+        '<div class="check"><span class="mark">&#10003;</span><span>' +
+        esc(r[0]) + '<br><span class="val">' + esc(r[1]) +
+        "</span></span></div>").join("");
+      if (ok) {
+        const content = new TextDecoder("utf-8").decode(plain);
+        html += '<p><span class="status ok">Verified</span></p>' +
+          '<pre class="paper" id="wt-paper-content">' +
+          esc(content) + "</pre>" +
+          downloadBtn(paper.filename, content, "Download this paper");
+      } else {
+        html += '<p><span class="status bad">Tampered</span> — a check ' +
+          "failed, so the paper is not shown.</p>";
+      }
+      return html;
+    }
+    if (n === 10) {
+      const controller = wtUser("controller");
+      STORE.setSession(controller.username);
+      renderTopbar();
+      const copy = createTamperedCopy(d.paper);
+      d.tamperedCopy = copy;
+      const v = await verifyPaper(copy, controller, true);
+      let html = v.steps.map((s) =>
+        '<div class="check' + (s.ok ? "" : " fail") + '">' +
+        '<span class="mark">' + (s.ok ? "&#10003;" : "&#10007;") +
+        "</span><span>" + esc(s.label) + "</span></div>").join("");
+      html += '<p><span class="status bad">Tampered</span> — this ' +
+        "paper is refused and will not be opened. The original is " +
+        "untouched and still Verified.</p>";
+      return html;
+    }
+    if (n === 11 || n === 12) {
+      const attacker = wtUser("attacker");
+      STORE.setSession(attacker.username);
+      renderTopbar();
+      const paper = n === 11 ? d.trainingPaper : d.paper;
+      const receiver = wtUser(n === 11 ? "training" : "controller");
+      const panel = makeLivePanel($("wt-live"));
+      wtSetStatus("The attack is running. Watch the counter — " +
+        "every division is really being tried.");
+      const res = await runAttackLive({
+        n: BigInt(receiver.rsa_public.n),
+        e: BigInt(receiver.rsa_public.e),
+        blocks: paper.enc_key_blocks.map((b) => BigInt(b)),
+        blockSize: paper.block_size,
+        encPaperHex: paper.enc_paper_hex,
+        ivHex: paper.iv_hex,
+      }, panel);
+      panel.hide();
+      wtSetStatus("");
+      if (res.stopped) {
+        if (n === 11) {
+          return null; // not finished — the presenter may try again
+        }
+        d.realStopped = true;
+        return '<div class="check fail"><span class="mark">&#10007;' +
+          "</span><span><b>You stopped the attack</b> after " +
+          res.factorElapsed.toFixed(1) + " s and " +
+          fmtInt(res.divisions) + " divisions, before the 60-second " +
+          "limit. No factor was found in that time.</span></div>" +
+          '<p class="note">The full job needs about 2^1024 ' +
+          "divisions. At the speed you just saw, that is far beyond " +
+          "any useful time.</p>";
+      }
+      d.realStopped = false;
+      wtRecordAttack(receiver, res);
+      if (res.factored) {
+        return '<div class="check"><span class="mark">&#10003;</span>' +
+          "<span><b>The public number was split</b> in " +
+          res.factorElapsed.toFixed(3) + " s (" +
+          fmtInt(res.divisions) + " divisions tried)</span></div>" +
+          '<div class="table-scroll"><table>' +
+          '<tr><th style="width:190px;">p (first prime)</th>' +
+          '<td class="mono" id="wt-p">' + esc(res.p) + "</td></tr>" +
+          '<tr><th>q (second prime)</th><td class="mono" id="wt-q">' +
+          esc(res.q) + "</td></tr>" +
+          '<tr><th>d (rebuilt private key)</th>' +
+          '<td class="mono" id="wt-d">' + esc(res.d) + "</td></tr>" +
+          '<tr><th>Paper’s key, recovered (AES)</th><td class="mono">' +
+          esc(res.aesKeyHex) + "</td><td>" +
+          copyBtn(res.aesKeyHex, "Copy AES key") + "</td></tr>" +
+          "</table></div>" +
+          "<h2>The paper, read by the attacker</h2>" +
+          '<pre class="paper" id="wt-recovered-paper">' +
+          esc(res.recoveredPaper) + "</pre>" +
+          downloadBtn("recovered_paper.txt", res.recoveredPaper,
+            "Download recovered paper") +
+          '<p><span class="status bad">Target key BROKEN</span></p>';
+      }
+      return '<div class="check fail"><span class="mark">&#10007;' +
+        "</span><span><b>The public number was NOT split.</b> Trial " +
+        "division stopped after " + res.factorElapsed.toFixed(1) +
+        " s (" + fmtInt(res.divisions) +
+        " divisions tried, hard stop at 60 s).</span></div>" +
+        '<p class="note">Full attack estimate for this ' + res.nBits +
+        "-bit key: " + esc(res.sqrtNEstimate) + ".</p>" +
+        '<p><span class="status ok">Target key SECURE</span></p>';
+    }
+    return "";
+  }
+
+  function renderWalkthrough() {
+    const body = $("wt-body");
+    if (!body) return;
+    const n = wt.step;
+    const step = WT_STEPS[n - 1];
+    const done = !!wt.done[n];
+    const ticks = WT_STEPS.map((s, i) =>
+      '<span class="wt-tick' + (wt.done[i + 1] ? " done" : "") +
+      (i + 1 === n ? " current" : "") + '"></span>').join("");
+    let html =
+      '<div class="wt-head"><span class="wt-count">Step ' + n +
+      " of 12</span><span class=\"wt-ticks\">" + ticks + "</span>" +
+      '<button type="button" class="linklike" id="wt-restart">' +
+      "Start again</button></div>" +
+      "<h1>" + esc(step.title) + "</h1>" +
+      '<p class="lede">' + esc(step.intro) + "</p>";
+    if (n === 1) {
+      html += '<p class="note">Password for these accounts: ' +
+        '<span class="mono">' + WT_PW + "</span></p>";
+    }
+    if (n === 4) {
+      const plain = new TextEncoder().encode(BUILTIN_PAPER);
+      const firstLines = BUILTIN_PAPER.split("\n").slice(0, 7).join("\n");
+      html += '<div class="table-scroll"><table>' +
+        '<tr><th style="width:210px;">File</th><td>' +
+        esc(BUILTIN_PAPER_NAME) + "</td></tr>" +
+        "<tr><th>Size</th><td>" + fmtInt(plain.length) +
+        " bytes</td></tr></table></div>" +
+        '<pre class="paper wt-paper-preview">' + esc(firstLines) +
+        "\n…</pre>";
+    }
+    if (!done) {
+      html += '<p><button class="btn primary" id="wt-action" ' +
+        'type="button">' + esc(step.action) + "</button></p>";
+    }
+    html += '<p class="note" id="wt-status"></p>' +
+      '<div id="wt-live" class="livebox hidden"></div>' +
+      '<div id="wt-result">' + (wt.results[n] || "") + "</div>";
+    if (done) {
+      const what = n === 12 && wt.data.realStopped
+        ? step.whatStopped : step.what;
+      html += '<div class="wt-what"><div class="wt-box-title">' +
+        "What just happened</div><p>" + esc(what) + "</p></div>" +
+        '<div class="wt-say"><div class="wt-box-title">' +
+        "Say it like this</div><p>“" + esc(step.say) + "”</p></div>";
+      if (n === 12) {
+        html += '<p class="wt-finish"><b>You have reached the end.</b> ' +
+          "Every account and paper from these twelve steps is now in " +
+          "the system — look under Received papers and Attacker, or " +
+          "press Start again to present it once more.</p>";
+      }
+    }
+    html += '<div class="wt-nav">' +
+      '<button class="btn" id="wt-back" type="button"' +
+      (n === 1 ? " disabled" : "") + ">Back</button>" +
+      '<button class="btn primary" id="wt-next" type="button"' +
+      (!done || n === 12 ? " disabled" : "") + ">Next</button></div>";
+    body.innerHTML = html;
+    activeStage = wtStage();
+    refreshPipeline();
+
+    $("wt-restart").addEventListener("click", () => {
+      if (wt.busy) return;
+      wtClean();
+      wt = wtFresh();
+      clearFlash();
+      renderWalkthrough();
+    });
+    $("wt-back").addEventListener("click", () => {
+      if (wt.busy || wt.step <= 1) return;
+      wt.step -= 1;
+      renderWalkthrough();
+      window.scrollTo(0, 0);
+    });
+    $("wt-next").addEventListener("click", () => {
+      if (wt.busy || !wt.done[wt.step] || wt.step >= 12) return;
+      wt.step += 1;
+      renderWalkthrough();
+      window.scrollTo(0, 0);
+    });
+    const actionBtn = $("wt-action");
+    if (actionBtn) {
+      actionBtn.addEventListener("click", async () => {
+        if (wt.busy) return;
+        wt.busy = true;
+        clearFlash();
+        actionBtn.disabled = true;
+        const back = $("wt-back"), next = $("wt-next"),
+          restart = $("wt-restart");
+        if (back) back.disabled = true;
+        if (next) next.disabled = true;
+        if (restart) restart.disabled = true;
+        try {
+          const resultHtml = await wtDoStep(n);
+          if (resultHtml === null) {
+            // Stopped early on the small-key attack: not finished,
+            // the presenter may press the button again.
+            wt.results[n] =
+              '<div class="check fail"><span class="mark">&#10007;' +
+              "</span><span>The attack was stopped before it " +
+              "finished. Press the button to run it again.</span></div>";
+          } else {
+            wt.results[n] = resultHtml;
+            wt.done[n] = true;
+          }
+        } catch (err) {
+          flash("This step stopped: " + err.message);
+        } finally {
+          wt.busy = false;
+          renderWalkthrough();
+        }
+      });
     }
   }
 
@@ -1635,10 +2411,10 @@
       '<tr><th>q</th><td class="mono">' + esc(res.q) + "</td></tr>" +
       '<tr><th>&phi;(n)</th><td class="mono">' + esc(res.phi) + "</td></tr>" +
       '<tr><th>d</th><td class="mono">' + esc(res.d) + "</td></tr>" +
-      '<tr><th>Recovered AES key</th><td class="mono">' + esc(res.aesKeyHex) +
+      '<tr><th>Paper’s key, recovered (AES)</th><td class="mono">' + esc(res.aesKeyHex) +
       "</td><td>" + copyBtn(res.aesKeyHex, "Copy AES key") + "</td></tr>" +
       "</table></div>" +
-      "<h2>Recovered paper</h2>" +
+      "<h2>The paper, read by the attacker</h2>" +
       '<pre class="paper">' + esc(res.recoveredPaper) + "</pre>" +
       downloadBtn(filename, res.recoveredPaper, "Download recovered paper") +
       "</div>";
@@ -1745,19 +2521,16 @@
   function navTo(target) {
     clearFlash();
     const user = currentUser();
+    if (target === "home") { showView("view-home"); return; }
     if (target === "accounts") { showView("view-accounts"); return; }
-    if (target === "labs") { showView("view-labs"); return; }
-    if (target === "activity") {
-      document.body.classList.add("show-activity");
-      document.querySelectorAll(".side-nav [data-view]").forEach((b) =>
-        b.classList.toggle("active", b.dataset.view === "activity"));
-      const log = $("inspector-log");
-      if (log) log.scrollTop = log.scrollHeight;
-      return;
+    if (target === "walkthrough") {
+      showView("view-walkthrough"); renderWalkthrough(); return;
     }
+    if (target === "labs") { showView("view-labs"); return; }
+    if (target === "activity") { setInspectorOpen(true); return; }
     if (!user) {
       showView("view-accounts");
-      flash("Sign in first — or run the full flow above and everything is set up for you.");
+      flash("Sign in first — or press Start and go step by step.");
       return;
     }
     if (target === "send") {
@@ -1813,6 +2586,21 @@
         navTo(el.dataset.view);
       }));
 
+    // start screen + inspector toggle
+    $("home-start").addEventListener("click", () =>
+      navTo("walkthrough"));
+    $("home-auto").addEventListener("click", () => {
+      showView("view-accounts");
+      runFullFlow();
+    });
+    $("inspector-toggle").addEventListener("click", () =>
+      setInspectorOpen(!inspectorOpen));
+    $("inspector-close").addEventListener("click", () =>
+      setInspectorOpen(false));
+    window.addEventListener("resize", applyInspector);
+    document.querySelectorAll("[data-lab-link]").forEach((el) =>
+      el.addEventListener("click", () => gotoLab(el.dataset.labLink)));
+
     // full flow
     $("flow-run").addEventListener("click", runFullFlow);
     $("flow-to-attacker").addEventListener("click", () => {
@@ -1836,11 +2624,11 @@
     $("al-real-run").addEventListener("click", alRealRun);
 
     // first paint
+    renderWalkthrough();
     renderLogin();
     renderAccounts();
     hlUpdate();
     rlRenderMsgs();
-    if (currentUser()) goDashboard();
-    else showView("view-accounts");
+    showView("view-home");
   });
 })();

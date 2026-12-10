@@ -34,6 +34,7 @@
     lab_hash: "You changed the input and the fingerprint followed at once. The new fingerprint cannot be predicted from the old one.",
     rsa_lab: "The same mathematics as the real keys, with numbers small enough to see every step.",
     paper_stored: "What is kept is the locked paper and its checks — never the readable paper.",
+    paper: "This is the paper that will be protected. Right now it is plain, readable text.",
   };
 
   let logEl = null, pauseBtn = null;

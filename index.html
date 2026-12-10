@@ -17,13 +17,17 @@
       <div class="brand-sub">University exam office</div>
     </div>
     <nav class="side-nav" aria-label="Main">
+      <button type="button" data-view="home">Start</button>
+      <button type="button" data-view="walkthrough">Step by step</button>
       <button type="button" data-view="accounts">Accounts</button>
       <button type="button" data-view="send">Send a paper</button>
       <button type="button" data-view="received">Received papers</button>
       <button type="button" data-view="attacker">Attacker</button>
-      <button type="button" data-view="labs">Labs</button>
+      <button type="button" data-view="labs">Play and learn</button>
       <button type="button" data-view="activity" class="only-narrow">Activity</button>
     </nav>
+    <button type="button" id="inspector-toggle" class="side-toggle"
+      aria-expanded="false">See what is happening inside</button>
     <div class="side-progress">
       <div class="side-label">Your progress</div>
       <ul id="side-progress">
@@ -40,21 +44,48 @@
   <main class="main" id="main">
     <div id="flash-area" role="status"></div>
 
+    <!-- ============ START (home) ============ -->
+    <section class="view" id="view-home">
+      <div class="home">
+        <h1 class="home-title">SecureExam</h1>
+        <p class="home-lede">A teacher sends an exam question paper to
+        the exam controller, sealed so no one else can read or change
+        it. Then an attacker tries to break in.</p>
+        <div class="home-people">
+          <div class="home-person"><b>The Teacher</b>
+            <span>makes the paper, locks it, and stamps it.</span></div>
+          <div class="home-person"><b>The Exam Controller</b>
+            <span>opens the paper and checks it is unchanged.</span></div>
+          <div class="home-person"><b>The Attacker</b>
+            <span>tries to read the paper without the key.</span></div>
+        </div>
+        <p class="home-actions">
+          <button class="btn primary home-start" id="home-start"
+            type="button">Start — step by step</button>
+        </p>
+        <p class="home-auto">Twelve short steps. Nothing happens until
+        you press the button. &nbsp;
+          <button type="button" class="linklike" id="home-auto">or watch
+          it run by itself</button></p>
+        <p class="home-academic">CSE 446 — Introduction to Cryptography
+        Lab · Md. Torikul Islam Lipon, ID 22235103255, Intake 51,
+        Section 12, BUBT</p>
+      </div>
+    </section>
+
     <!-- ============ ACCOUNTS (register / sign in / full flow) ============ -->
     <section class="view" id="view-accounts">
       <div class="sec-label">SecureExam</div>
       <h1>Accounts</h1>
-      <p class="lede">Teachers send question papers to the exam controller.
-      Every paper is sealed before it is stored, checked when it is opened,
-      and signed so the sender can be proved.</p>
+      <p class="lede">Make an account, or sign in. Every account gets
+      its own keys.</p>
 
       <div class="rule-block" id="flow-panel">
-        <h2>See the whole system in action</h2>
-        <p class="one-line">One run: four accounts are created, a paper is
-        sent and checked, a copy is altered and refused, and you finish on
-        the Attacker screen.</p>
-        <button class="btn primary" id="flow-run" type="button">Run the full flow</button>
-        <span class="note" id="flow-status">Key generation is real work; the run takes a few seconds.</span>
+        <h2>Or watch it run by itself</h2>
+        <p class="one-line">The same twelve steps, run for you in a
+        few seconds.</p>
+        <button class="btn" id="flow-run" type="button">Run it by itself</button>
+        <span class="note" id="flow-status">Making the keys is real work, so it takes a few seconds.</span>
         <p class="note">Password for all four accounts: <span class="mono">secure1234</span></p>
         <div id="flow-log" class="flow-log"></div>
         <div id="flow-finish" class="hidden">
@@ -85,10 +116,9 @@
         </div>
         <label class="checkline">
           <input type="checkbox" id="reg-weak" name="weak_key" value="yes">
-          Controller — small training key (48-bit). For the Exam Controller
-          role only: this account gets a small RSA key built from two
-          24-bit primes, so the Attacker can break it and show why key
-          size matters.
+          Controller — small training key (48-bit). Exam Controller
+          only. The key is small on purpose, so the Attacker can break
+          it and show why key size matters.
         </label>
         <button class="btn primary" type="submit" id="reg-submit">Create account</button>
         <div class="progress hidden" id="reg-progress">
@@ -115,12 +145,18 @@
       <div id="accounts-list"></div>
     </section>
 
+    <!-- ============ STEP BY STEP (presenter walkthrough) ============ -->
+    <section class="view hidden" id="view-walkthrough">
+      <div class="sec-label">Step by step</div>
+      <div id="wt-body"></div>
+    </section>
+
     <!-- ============ TEACHER ============ -->
     <section class="view hidden" id="view-teacher">
       <div class="sec-label">Teacher</div>
       <h1>Send a paper</h1>
-      <p class="lede">The paper is fingerprinted, signed and sealed before
-      it is stored. Only the sealed paper is ever kept.</p>
+      <p class="lede">The paper is fingerprinted, stamped and locked
+      before it is stored. Only the locked paper is kept.</p>
       <form id="upload-form" class="ruled-form">
         <div class="field">
           <label for="paper">Question paper</label>
@@ -134,7 +170,7 @@
           <select id="receiver" name="receiver"></select>
         </div>
         <p class="note hidden" id="teacher-empty">No Exam Controller account yet — create one under Accounts.</p>
-        <button class="btn primary" type="submit" id="upload-submit">Send securely</button>
+        <button class="btn primary" type="submit" id="upload-submit">Lock and send the paper</button>
       </form>
       <div class="result-box hidden" id="upload-result"></div>
     </section>
@@ -143,13 +179,12 @@
     <section class="view hidden" id="view-controller">
       <div class="sec-label">Exam Controller</div>
       <h1>Received papers</h1>
-      <p class="lede">Each paper's standing is worked out fresh when this
-      page is shown: the paper is opened, its fingerprint compared and the
-      sender's signature checked.</p>
+      <p class="lede">Papers sent to you. Each one is opened and
+      checked again when you look at it.</p>
       <div id="controller-rows"></div>
-      <p class="note">“Make a tampered copy” copies a stored paper and
-      changes one byte in the copy, so you can see a genuine refusal. The
-      original is never touched.</p>
+      <p class="note">“Make a tampered copy” changes one byte in a
+      copy, so you can see the system refuse it. The original is never
+      touched.</p>
     </section>
 
     <!-- ============ OPEN PAPER ============ -->
@@ -161,9 +196,8 @@
     <section class="view hidden" id="view-attacker">
       <div class="sec-label">Attacker</div>
       <h1>Attacker</h1>
-      <p class="lede">The Attacker sees each message exactly as it was
-      sent — the sealed paper, the sealed key and the controller's public
-      key (n, e). Nothing else: no stored files, no private keys, no
+      <p class="lede">The Attacker sees only the locked paper, the
+      locked key and the controller's public key. No private keys. No
       passwords.</p>
       <div class="field">
         <label for="atk-paper">Intercepted message</label>
@@ -178,19 +212,33 @@
 
     <!-- ============ LABS ============ -->
     <section class="view hidden" id="view-labs">
-      <div class="sec-label">Labs</div>
-      <h1>Labs</h1>
-      <p class="lede">Three short exercises. Each one uses the same code
-      as the system itself, and every number is worked out in front of you.</p>
+      <div class="sec-label">Play and learn</div>
+      <h1>Play and learn</h1>
+      <p class="lede">Three short exercises. Every number is worked
+      out in front of you.</p>
+      <div class="play-list">
+        <button type="button" class="play-item" data-lab-link="hash">
+          <b>Change one letter</b>
+          <span>See how a fingerprint reacts to a tiny change.</span>
+        </button>
+        <button type="button" class="play-item" data-lab-link="rsa">
+          <b>Build your own RSA key</b>
+          <span>Choose two primes and lock a number.</span>
+        </button>
+        <button type="button" class="play-item" data-lab-link="attack">
+          <b>Break a small key</b>
+          <span>Split a small public number and take the paper back.</span>
+        </button>
+      </div>
 
       <div class="lab" id="lab-hash">
-        <h2>Try it: change one letter</h2>
+        <h2>Try it: change one letter (SHA-256 fingerprint)</h2>
         <p class="one-line">See how a paper's fingerprint reacts when a single letter changes.</p>
         <div class="field">
           <label for="hl-input">Text to fingerprint</label>
           <textarea id="hl-input" rows="3">CSE 446 Final Examination</textarea>
         </div>
-        <div class="kv"><span class="k">SHA-256</span>
+        <div class="kv"><span class="k">Fingerprint (SHA-256)</span>
           <span class="v mono" id="hl-hash">…</span>
           <button type="button" class="icon-btn" data-copy-target="hl-hash" title="Copy hash" aria-label="Copy hash"><svg viewBox="0 0 24 24" width="15" height="15"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 15V6a2 2 0 0 1 2-2h9" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
         </div>
@@ -203,7 +251,7 @@
       </div>
 
       <div class="lab" id="lab-rsa">
-        <h2>Try it: build your own RSA key</h2>
+        <h2>Try it: build your own key (RSA)</h2>
         <p class="one-line">Choose two primes and an exponent, and watch a working key — and a locked message — come out of them.</p>
         <div class="grid3">
           <div class="field"><label for="rl-p">Prime p</label><input type="text" id="rl-p" inputmode="numeric" value="61"></div>
@@ -226,7 +274,7 @@
       </div>
 
       <div class="lab" id="lab-attack">
-        <h2>Try it: break a small key</h2>
+        <h2>Try it: break a small key (factoring)</h2>
         <p class="one-line">Make a real key with a small modulus, seal a paper with it, then split the modulus and take the paper back.</p>
         <div class="field">
           <label for="al-bits">Modulus size</label>
@@ -242,7 +290,7 @@
         <div id="al-live" class="livebox hidden"></div>
         <div id="al-result"></div>
         <hr class="sep">
-        <p class="one-line">The same attack against a working-size key: a fresh 2,048-bit RSA key, generated now, attacked for the full 60 seconds.</p>
+        <p class="one-line">Now the same attack on a real-size key: a fresh 2,048-bit key, made now, attacked for the full 60 seconds.</p>
         <button class="btn small danger" id="al-real-run" type="button">Generate a real 2,048-bit key and attack it</button>
         <div id="al-real-live" class="livebox hidden"></div>
         <div id="al-real-result"></div>
@@ -262,6 +310,7 @@
       <span class="inspector-tools">
         <button type="button" id="inspector-pause">Pause</button>
         <button type="button" id="inspector-clear">Clear</button>
+        <button type="button" id="inspector-close">Close</button>
       </span>
     </div>
     <div id="inspector-log">

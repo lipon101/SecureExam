@@ -16,15 +16,17 @@ The teacher sends a question paper to the exam controller so that **no one else 
 
 ---
 
-## Live demo
+## Try it live
 
 ### ▶ https://lipon101.github.io/SecureExam/
 
 The live edition runs **entirely in your browser** — no server, no sign-up, nothing to install.
-Register as a teacher, send a paper, open it as the controller, then attack it as the Attacker.
-Your demo data never leaves your own browser.
+Press **Start — step by step** and do the whole journey one click at a time: the teacher gets
+her keys, sends the paper, the controller opens and verifies it, and the Attacker tries to break
+the small key and then the real key. Each step explains in plain words what just happened.
+Your accounts, keys and papers never leave your own browser.
 
-![SecureExam in action — the full flow running, with the Under the hood inspector streaming every step](web-screenshots/02_full_flow_inspector.png)
+![SecureExam start screen — one button begins the step-by-step journey](web-screenshots/00_start.png)
 
 ---
 
@@ -93,7 +95,7 @@ SecureExam/
 │   │                       # aes_wrap.py · attacker.py  (all hand-written except AES/SHA-256)
 │   ├── templates/          # The four screens
 │   └── tests/              # Crypto unit tests + full end-to-end test
-├── web-screenshots/        # Genuine screenshots of the live edition running the full flow
+├── web-screenshots/        # Genuine screenshots of the live edition's step-by-step journey
 └── README.md
 ```
 
