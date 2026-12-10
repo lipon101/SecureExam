@@ -24,7 +24,7 @@ The live edition runs **entirely in your browser** — no server, no sign-up, no
 Register as a teacher, send a paper, open it as the controller, then attack it as the Attacker.
 Your demo data never leaves your own browser.
 
-![Guided demo — the full flow running live with real values](web-screenshots/02_guided_demo.png)
+![SecureExam in action — the full flow running, with the Under the hood inspector streaming every step](web-screenshots/02_full_flow_inspector.png)
 
 ---
 

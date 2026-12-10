@@ -1,13 +1,15 @@
-/* app.js — SecureExam web edition.
+/* app.js — SecureExam.
  *
- * Screens: Home, Guided demo, Labs (Hash / RSA / Attack), Register
- * (Screen 1), Teacher upload (Screen 2), Controller received/open
- * (Screen 3) and Attacker (Screen 4). The two slow jobs — RSA-2048 key
+ * Views: Accounts (register / sign in / the full-flow run), Teacher
+ * (send a paper), Exam Controller (received papers / open), Attacker,
+ * and Labs (Hash / RSA / Attack). The two slow jobs — RSA-2048 key
  * generation and the 60-second trial-division attack — run in a Web
  * Worker built from the same crypto module files, so the page never
  * freezes; if a Worker cannot be started (e.g. some file:// setups),
  * the same functions run on the main thread with repaint yields.
- * Every value displayed is computed live by the crypto modules.
+ * Every value displayed is computed live by the crypto modules, and
+ * every operation is also written to the "Under the hood" inspector
+ * (SE.inspector) with the values it produced.
  */
 (function () {
   "use strict";
@@ -18,6 +20,7 @@
   const AES = globalThis.SE.aesWrap;
   const ATK = globalThis.SE.attacker;
   const STORE = globalThis.SE.store;
+  const INS = globalThis.SE.inspector;
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({
@@ -36,13 +39,38 @@
   const nextFrame = () => new Promise((r) =>
     requestAnimationFrame(() => setTimeout(r, 10)));
 
-  const SAMPLE_PAPER_NAME = "CSE446_Final_Paper.txt";
-  const SAMPLE_PAPER = [
-    "CSE 446 - Introduction to Cryptography",
-    "Final Examination - Sample Question Paper",
+  /* Real clock times, from the visitor's own browser. */
+  function fmtClock(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    if (isNaN(d)) return "—";
+    return d.toLocaleTimeString("en-GB", { hour12: false });
+  }
+  function fmtWhen(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    if (isNaN(d)) return "—";
+    return d.toLocaleDateString("en-GB", {
+      day: "numeric", month: "short", year: "numeric",
+    }) + ", " + d.toLocaleTimeString("en-GB", { hour12: false });
+  }
+  function fmtSize(bytes) {
+    if (bytes < 1024) return bytes + " bytes";
+    return (bytes / 1024).toFixed(1) + " KB";
+  }
+  const monoSpan = (v) => '<span class="mono">' + esc(v) + "</span>";
+
+  /* The office paper built into the app: a realistic CSE 446 final
+   * exam, sent under its real file name. */
+  const BUILTIN_PAPER_NAME = "CSE-446_Final_Exam.pdf";
+  const BUILTIN_PAPER = [
+    "Bangladesh University of Business and Technology",
+    "Department of Computer Science and Engineering",
+    "Final Examination",
+    "Course: CSE 446 — Introduction to Cryptography",
     "Time: 3 hours        Full marks: 60",
     "",
-    "Answer any five questions.",
+    "Answer any five questions. All questions carry equal marks.",
     "",
     "1. Define a prime number. State the Miller-Rabin primality test and",
     "   explain why a Carmichael number fools the Fermat test but not",
@@ -65,7 +93,7 @@
     "   SHA-256 have? How does a hash help detect a tampered exam paper? (12)",
     "",
   ].join("\n");
-  const LAB_PAPER = "CSE 446 - Attack Lab question paper\n\n" +
+  const LAB_PAPER = "CSE 446 — Practice question paper\n\n" +
     "1. What is the Miller-Rabin primality test?                    (10)\n" +
     "2. Why does a small RSA modulus fall to factoring?             (10)\n";
 
@@ -119,7 +147,7 @@
     }
   });
 
-  /* ---------------- session / topbar / flash ---------------- */
+  /* ---------------- session / sidebar user / flash ---------------- */
 
   function currentUser() {
     const username = STORE.getSession();
@@ -127,20 +155,32 @@
     return STORE.findUser(STORE.loadStore(), username);
   }
 
+  function roleNote(user) {
+    return user.is_test_controller
+      ? "Exam Controller — small training key (48-bit)" : user.role;
+  }
+
   function renderTopbar() {
+    const box = $("side-user");
+    if (!box) return;
     const user = currentUser();
     if (user) {
-      $("topbar").classList.remove("hidden");
-      $("who").innerHTML = "Signed in as <b>" + esc(user.name) + "</b> · " +
-        esc(user.role) +
-        (user.is_test_controller ? " (Test Controller, weak key)" : "");
+      box.innerHTML = '<div class="who-name">' + esc(user.name) + "</div>" +
+        '<div class="who-role">' + esc(roleNote(user)) + "</div>" +
+        '<button type="button" class="btn-mini" id="logout-link">' +
+        "Log out</button>";
+      $("logout-link").addEventListener("click", onLogout);
     } else {
-      $("topbar").classList.add("hidden");
+      box.innerHTML = '<div class="who-role">Not signed in</div>';
     }
-    const dash = $("home-dashboard");
-    if (dash) dash.classList.toggle("hidden", !user);
-    const loginBtn = $("home-login");
-    if (loginBtn) loginBtn.classList.toggle("hidden", !!user);
+  }
+
+  function onLogout() {
+    STORE.setSession(null);
+    clearFlash();
+    renderLogin();
+    renderAccounts();
+    showView("view-accounts");
   }
 
   function flash(msg) {
@@ -150,14 +190,10 @@
   }
   function clearFlash() { $("flash-area").innerHTML = ""; }
 
-  /* ---------------- pipeline ---------------- */
+  /* ---------------- progress (sidebar, from real state) ---------------- */
 
   const VERIFY_FLAG = "secureexam_stage_verified_v1";
   let activeStage = null;
-  const STAGE_NUM = { register: "1", upload: "2", verify: "3", attack: "4" };
-  const CHECK_SVG = '<svg viewBox="0 0 24 24" width="14" height="14">' +
-    '<path d="M4 12.5l5 5L20 6.5" fill="none" stroke="currentColor" ' +
-    'stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
   function refreshPipeline() {
     const store = STORE.loadStore();
@@ -167,34 +203,33 @@
       verify: !!localStorage.getItem(VERIFY_FLAG),
       attack: (store.attacks || []).length > 0,
     };
-    document.querySelectorAll("#pipeline li").forEach((li) => {
+    document.querySelectorAll("#side-progress li").forEach((li) => {
       const st = li.dataset.stage;
       li.classList.toggle("done", !!done[st]);
       li.classList.toggle("active", activeStage === st && !done[st]);
-      li.querySelector(".pnode").innerHTML =
-        done[st] ? CHECK_SVG : STAGE_NUM[st];
     });
   }
 
   const VIEW_STAGE = {
-    "view-register": "register", "view-teacher": "upload",
+    "view-accounts": "register", "view-teacher": "upload",
     "view-controller": "verify", "view-open": "verify",
     "view-attacker": "attack",
   };
   const VIEW_NAV = {
-    "view-home": "home", "view-demo": "demo", "view-labs": "labs",
-    "view-login": "screens", "view-register": "screens",
-    "view-teacher": "screens", "view-controller": "screens",
-    "view-open": "screens", "view-attacker": "screens",
+    "view-accounts": "accounts", "view-teacher": "send",
+    "view-controller": "received", "view-open": "received",
+    "view-attacker": "attacker", "view-labs": "labs",
   };
 
   function showView(id) {
+    document.body.classList.remove("show-activity");
     document.querySelectorAll(".view").forEach((v) =>
       v.classList.add("hidden"));
     $(id).classList.remove("hidden");
-    activeStage = id === "view-demo" ? demoStage : (VIEW_STAGE[id] || null);
-    document.querySelectorAll(".nav-link").forEach((b) =>
-      b.classList.toggle("active", b.dataset.nav === VIEW_NAV[id]));
+    activeStage = id === "view-accounts" && flowStage
+      ? flowStage : (VIEW_STAGE[id] || null);
+    document.querySelectorAll(".side-nav [data-view]").forEach((b) =>
+      b.classList.toggle("active", b.dataset.view === VIEW_NAV[id]));
     renderTopbar();
     refreshPipeline();
     window.scrollTo(0, 0);
@@ -202,7 +237,7 @@
 
   function goDashboard() {
     const user = currentUser();
-    if (!user) { showView("view-login"); renderLogin(); return; }
+    if (!user) { showView("view-accounts"); renderLogin(); return; }
     if (user.role === "Teacher") { showView("view-teacher"); renderTeacher(); }
     else if (user.role === "Exam Controller") {
       showView("view-controller"); renderController();
@@ -335,8 +370,8 @@
     return BM.bytesToHex(await AES.sha256(both));
   }
 
-  /* Create one account with real key generation. Used by the Register
-   * screen and by the guided demo. Returns {user, keys}. */
+  /* Create one account with real key generation. Used by the New
+   * account form and by the full-flow run. Returns {user, keys}. */
   async function createAccount(name, role, password, weak, onProgress) {
     const keys = await generateKeys(weak, role === "Teacher", onProgress);
     const store = STORE.loadStore();
@@ -352,6 +387,7 @@
       rsa_public: keys.rsaPublic,
       rsa_bits: BM.bitLength(BigInt(keys.rsaPublic.n)),
       elgamal_public: keys.elgamalPublic,
+      created_at: new Date().toISOString(),
     };
     store.users.push(user);
     STORE.saveStore(store);
@@ -359,6 +395,27 @@
       rsa_private: keys.rsaPrivate,
       elgamal_private: keys.elgamalPrivate,
     });
+    if (INS) {
+      const primeBits = weak ? 24 : 1024;
+      INS.add("keygen_rsa",
+        "Generating RSA key for " + esc(name) + ": tested " +
+        fmtInt(keys.rsaCandidatesTested) + " candidates, 2 primes found " +
+        "(" + fmtInt(primeBits) + "-bit each), modulus " + user.rsa_bits +
+        " bits, in " + keys.rsaTime.toFixed(2) + " s",
+        { full: "n = " + keys.rsaPublic.n + "\ne = " + keys.rsaPublic.e });
+      if (role === "Teacher" && keys.elgamalPublic) {
+        INS.add("keygen_elgamal",
+          "ElGamal key pair for " + esc(name) + ": 512-bit prime found " +
+          "after " + fmtInt(keys.elgamalCandidatesTested) +
+          " candidates, in " + keys.elgamalTime.toFixed(2) + " s",
+          { full: "p = " + keys.elgamalPublic.p +
+            "\ng = " + keys.elgamalPublic.g +
+            "\ny = " + keys.elgamalPublic.y });
+      }
+      INS.add("account",
+        "Account created: " + esc(name) + " — " + esc(roleNote(user)) +
+        ". Public key stored; private key kept with the account.");
+    }
     return { user: user, keys: keys };
   }
 
@@ -370,7 +427,7 @@
     const name = $("reg-name").value.trim();
     const role = $("reg-role").value;
     const password = $("reg-password").value;
-    const weak = $("reg-weak").checked; // Test Controller option
+    const weak = $("reg-weak").checked; // small training key option
     if (!name || !password) {
       flash("Please enter a full name and a password.");
       return;
@@ -401,7 +458,7 @@
       html += '<div class="check"><span class="mark">&#10003;</span><span>' +
         "RSA key pair generated (primes checked with Miller–Rabin) — " +
         "modulus n is " + user.rsa_bits + " bits" +
-        (weak ? " (WEAK test key)" : "") +
+        (weak ? " (small training key)" : "") +
         ", generated in " + keys.rsaTime.toFixed(2) + " s · " +
         fmtInt(keys.rsaCandidatesTested) + " candidates tested</span></div>";
       if (role === "Teacher") {
@@ -411,13 +468,14 @@
           fmtInt(keys.elgamalCandidatesTested) +
           " candidates tested</span></div>";
       }
-      html += '<button class="btn teal" id="key-result-go">' +
+      html += '<button class="btn primary" id="key-result-go">' +
         "Go to my screen</button>";
       const box = $("key-result");
       box.innerHTML = html;
       box.classList.remove("hidden");
       $("key-result-go").addEventListener("click", goDashboard);
       renderTopbar();
+      renderAccounts();
       refreshPipeline();
     } catch (err) {
       flash("Key generation failed: " + err.message);
@@ -434,10 +492,30 @@
     const sel = $("login-username");
     sel.innerHTML = store.users.map((u) =>
       '<option value="' + esc(u.username) + '">' + esc(u.name) + " — " +
-      esc(u.role) +
-      (u.is_test_controller ? " (Test Controller, weak key)" : "") +
-      "</option>").join("");
+      esc(roleNote(u)) + "</option>").join("");
     $("login-empty").classList.toggle("hidden", store.users.length > 0);
+  }
+
+  /* The accounts register: every account in this browser, with the
+   * key it holds and when it was created. */
+  function renderAccounts() {
+    const box = $("accounts-list");
+    if (!box) return;
+    const store = STORE.loadStore();
+    if (store.users.length === 0) {
+      box.innerHTML = '<p class="note">No accounts yet. Accounts you ' +
+        "create will be listed here.</p>";
+      return;
+    }
+    let html = '<div class="table-scroll"><table><tr><th>Name</th>' +
+      "<th>Role</th><th>RSA modulus</th><th>Registered</th></tr>";
+    for (const u of store.users) {
+      html += "<tr><td>" + esc(u.name) + "</td><td>" + esc(roleNote(u)) +
+        "</td><td>" + u.rsa_bits + " bits</td><td>" +
+        esc(fmtWhen(u.created_at)) + "</td></tr>";
+    }
+    html += "</table></div>";
+    box.innerHTML = html;
   }
 
   async function onLogin(ev) {
@@ -449,22 +527,26 @@
     const user = STORE.findUser(store, username);
     if (user && user.pw_hash === await hashPassword(password, user.salt)) {
       STORE.setSession(username);
+      if (INS) {
+        INS.add("session", "Signed in as " + esc(user.name) + " — " +
+          esc(roleNote(user)) + ".");
+      }
       goDashboard();
     } else {
-      flash("Wrong username or password.");
+      flash("Wrong password for that account.");
     }
   }
 
-  /* ---------------- Screen 2: Teacher upload ---------------- */
+  /* ---------------- Teacher: send a paper ---------------- */
 
-  let sampleChosen = false;
+  let builtinChosen = false;
 
   function renderTeacher() {
     const store = STORE.loadStore();
     const receivers = store.users.filter((u) => u.role === "Exam Controller");
     $("receiver").innerHTML = receivers.map((r) =>
       '<option value="' + esc(r.username) + '">' + esc(r.name) +
-      (r.is_test_controller ? " (Test Controller — weak 48-bit key)" : "") +
+      (r.is_test_controller ? " (small training key, 48-bit)" : "") +
       "</option>").join("");
     $("teacher-empty").classList.toggle("hidden", receivers.length > 0);
   }
@@ -477,9 +559,10 @@
     return html + "</div>";
   }
 
-  /* The real upload pipeline, shared by the Teacher screen and the
-   * guided demo. addStep(html) is awaited after each step so every
-   * value appears on screen as it is computed. Returns the paper. */
+  /* The real upload pipeline, shared by the Send screen and the
+   * full-flow run. addStep(html) is awaited after each step so every
+   * value appears on screen as it is computed; each step is also
+   * written to the inspector. Returns the paper. */
   async function performUpload(user, receiver, plain, filename, addStep) {
     // Step 1: SHA-256 hash of the plain paper
     let t0 = performance.now();
@@ -487,6 +570,11 @@
     const hashHex = BM.bytesToHex(digest);
     await addStep(stepRow("SHA-256 hash computed", trunc(hashHex, 24, 8),
       performance.now() - t0, hashHex));
+    if (INS) {
+      INS.add("hash", "SHA-256 of " + esc(filename) + " = " +
+        monoSpan(trunc(hashHex, 20, 8)) + " (256-bit fingerprint)",
+        { full: hashHex });
+    }
 
     // Step 2: ElGamal signature on the hash
     t0 = performance.now();
@@ -498,6 +586,12 @@
     await addStep(stepRow("Hash signed with ElGamal",
       "(r, s) = (" + trunc(r, 14, 6) + ", " + trunc(s, 14, 6) + ")",
       performance.now() - t0, "r = " + r + "\ns = " + s));
+    if (INS) {
+      INS.add("sign", "ElGamal signature created by " + esc(user.name) +
+        ": r = " + monoSpan(trunc(String(r), 16, 6)) + ", s = " +
+        monoSpan(trunc(String(s), 16, 6)),
+        { full: "r = " + r + "\ns = " + s });
+    }
 
     // Step 3: AES encryption with a fresh random key
     t0 = performance.now();
@@ -506,17 +600,33 @@
     const ciphertext = await AES.encrypt(plain, aesKey, iv);
     await addStep(stepRow("Paper encrypted with AES",
       "fresh random 16-byte key, AES-128-CBC", performance.now() - t0));
+    if (INS) {
+      INS.add("aes", "AES-128 encrypted " + fmtInt(plain.length) +
+        " bytes → " + fmtInt(ciphertext.length) + " bytes (CBC, IV " +
+        monoSpan(trunc(BM.bytesToHex(iv), 8, 0)) + ")",
+        { full: "IV = " + BM.bytesToHex(iv) +
+          "\nAES key = " + BM.bytesToHex(aesKey) +
+          "\nCiphertext (first 64 bytes) = " +
+          BM.bytesToHex(ciphertext.slice(0, 64)) + "…" });
+    }
 
     // Step 4: RSA-encrypt the AES key with the controller's public key
     t0 = performance.now();
     const recvPub = STORE.strsToInts(receiver.rsa_public);
     const blockSize = receiver.is_test_controller
-      ? 4 // brief: weak 48-bit n -> four 4-byte blocks
+      ? 4 // small 48-bit n -> four 4-byte blocks
       : RSA.blockSizeFor(recvPub.n, aesKey.length);
     const encKeyBlocks = RSA.wrapKey(aesKey, recvPub, blockSize);
     await addStep(stepRow("AES key encrypted with RSA",
       "controller's public key · " + encKeyBlocks.length +
       " block(s) of " + blockSize + " byte(s)", performance.now() - t0));
+    if (INS) {
+      INS.add("wrap", "AES key wrapped with RSA (" +
+        encKeyBlocks.length + " block" +
+        (encKeyBlocks.length === 1 ? "" : "s") + ") using " +
+        esc(receiver.name) + "'s public key",
+        { full: encKeyBlocks.map((b) => String(b)).join("\n") });
+    }
 
     // Store ONLY the encrypted paper (as hex, in the public store)
     const store = STORE.loadStore();
@@ -532,9 +642,16 @@
       sha256: hashHex,
       signature: { r: String(r), s: String(s) },
       tampered_copy: false,
+      created_at: new Date().toISOString(),
     };
     store.papers.push(paper);
     STORE.saveStore(store);
+    if (INS) {
+      INS.add("paper_stored", "Sealed paper stored for " +
+        esc(receiver.name) + ": " + esc(filename) + " (" +
+        fmtSize(ciphertext.length) + " of ciphertext, id " +
+        paper.id.slice(0, 6) + ")");
+    }
     refreshPipeline();
     return paper;
   }
@@ -547,19 +664,19 @@
     const receiver = STORE.findUser(store, $("receiver").value);
     const file = $("paper").files[0];
     if (!receiver) {
-      flash("No Exam Controller exists yet — register one first.");
+      flash("No Exam Controller account yet — create one under Accounts.");
       return;
     }
-    if (!file && !sampleChosen) {
-      flash("Please pick a question paper file, or use the built-in sample paper.");
+    if (!file && !builtinChosen) {
+      flash("Please pick a question paper file, or send the office paper.");
       return;
     }
     const btn = $("upload-submit");
     btn.disabled = true;
     const plain = file
       ? new Uint8Array(await file.arrayBuffer())
-      : new TextEncoder().encode(SAMPLE_PAPER);
-    const filename = file ? file.name : SAMPLE_PAPER_NAME;
+      : new TextEncoder().encode(BUILTIN_PAPER);
+    const filename = file ? file.name : BUILTIN_PAPER_NAME;
     const resultBox = $("upload-result");
     resultBox.classList.remove("hidden");
     resultBox.innerHTML = '<h2 style="margin-top:0;">Uploaded: ' +
@@ -580,8 +697,12 @@
     }
   }
 
-  /* ---------------- Screen 3: Controller ---------------- */
-  async function verifyPaper(paper, controllerUser) {
+  /* ---------------- Controller: received papers ----------------
+   * verifyPaper decrypts and checks one paper. When logIt is set
+   * (a person opening the paper, or the full-flow run), each step is
+   * also written to the inspector; the received-papers list calls it
+   * without logging so the inspector is not flooded with repeats. */
+  async function verifyPaper(paper, controllerUser, logIt) {
     const steps = [];
     const priv = STORE.loadPrivate(controllerUser.username);
     const rsaPriv = STORE.strsToInts(priv.rsa_private);
@@ -592,26 +713,56 @@
     try {
       const aesKey = RSA.unwrapKey(blocks, rsaPriv, 16, paper.block_size, true);
       steps.push({ label: "AES key decrypted with RSA (using CRT)", ok: true });
+      if (INS && logIt) {
+        INS.add("unwrap", "AES key decrypted with RSA (CRT) for " +
+          esc(paper.filename) + " by " + esc(controllerUser.name),
+          { full: "AES key = " + BM.bytesToHex(aesKey) });
+      }
       plain = await AES.decrypt(ciphertext, aesKey, iv);
       steps.push({ label: "Paper decrypted with AES", ok: true });
+      if (INS && logIt) {
+        INS.add("decrypt", "Paper decrypted with AES: " +
+          fmtInt(ciphertext.length) + " bytes → " + fmtInt(plain.length) +
+          " bytes");
+      }
     } catch (e) {
       steps.push({
         label: "Decryption failed - the stored paper could not be opened",
         ok: false,
       });
+      if (INS && logIt) {
+        INS.add("refused", "Opening " + esc(paper.filename) +
+          " refused: the sealed paper could not be decrypted at all.");
+      }
       localStorage.setItem(VERIFY_FLAG, "1");
       return { status: "Tampered", steps: steps, plain: null };
     }
     const store = STORE.loadStore();
     const teacher = STORE.findUser(store, paper.sender);
     const digest = await AES.sha256(plain);
-    const hashOk = BM.bytesToHex(digest) === paper.sha256;
+    const recomputed = BM.bytesToHex(digest);
+    const hashOk = recomputed === paper.sha256;
+    if (INS && logIt) {
+      INS.add("hash_check", "Hash check on " + esc(paper.filename) +
+        ": recomputed " + monoSpan(trunc(recomputed, 20, 8)) +
+        (hashOk ? " — matches the signed fingerprint"
+                : " — does NOT match the signed fingerprint"),
+        { full: "Recomputed: " + recomputed +
+          "\nSigned:     " + paper.sha256 });
+    }
     let sigOk = false;
     if (teacher && teacher.elgamal_public) {
       const elgPub = STORE.strsToInts(teacher.elgamal_public);
       const hashInt = BM.bytesToBigInt(digest);
       sigOk = ELG.verify(hashInt, BigInt(paper.signature.r),
         BigInt(paper.signature.s), elgPub);
+    }
+    if (INS && logIt) {
+      INS.add("sig_check", "Signature check on " + esc(paper.filename) +
+        ": " + (sigOk
+          ? "ElGamal signature is valid — sent by " + esc(paper.sender_name)
+          : "ElGamal signature is NOT valid"),
+        { full: "r = " + paper.signature.r + "\ns = " + paper.signature.s });
     }
     localStorage.setItem(VERIFY_FLAG, "1");
     if (hashOk && sigOk) {
@@ -621,6 +772,10 @@
       return { status: "Verified", steps: steps, plain: plain };
     }
     steps.push({ label: "Hash or ElGamal signature check FAILED", ok: false });
+    if (INS && logIt) {
+      INS.add("refused", "Opening " + esc(paper.filename) +
+        " refused: a check failed, so the paper stays closed.");
+    }
     return { status: "Tampered", steps: steps, plain: null };
   }
 
@@ -630,25 +785,31 @@
     const rows = [];
     for (const paper of store.papers) {
       if (paper.receiver !== user.username) continue;
-      const v = await verifyPaper(paper, user);
+      const v = await verifyPaper(paper, user, false);
       rows.push({ paper: paper, status: v.status });
     }
-    let html = '<div class="table-scroll"><table><tr><th>Paper</th><th>From</th>' +
-      "<th>Status</th><th></th><th></th></tr>";
     if (rows.length === 0) {
-      html += '<tr><td colspan="5">No papers received yet — a Teacher must ' +
-        "upload one first.</td></tr>";
+      $("controller-rows").innerHTML =
+        '<p class="note">No papers yet. Papers sent to you will appear here.</p>';
+      refreshPipeline();
+      return;
     }
+    let html = '<div class="table-scroll"><table><tr><th>Paper</th>' +
+      "<th>Size (sealed)</th><th>From</th><th>Sent</th><th>Status</th>" +
+      "<th></th><th></th></tr>";
     for (const row of rows) {
-      const badge = row.status === "Verified"
-        ? '<span class="badge ok">Verified</span>'
-        : '<span class="badge bad">Tampered</span>';
-      html += "<tr><td>" + esc(row.paper.filename) + "</td><td>" +
-        esc(row.paper.sender_name) + "</td><td>" + badge + "</td>" +
-        '<td><button class="btn small teal" data-open="' +
+      const status = row.status === "Verified"
+        ? '<span class="status ok">Verified</span>'
+        : '<span class="status bad">Tampered</span>';
+      html += "<tr><td>" + esc(row.paper.filename) + '<br><span class="note">id ' +
+        esc(row.paper.id.slice(0, 6)) + "</span></td><td>" +
+        fmtSize(row.paper.enc_paper_hex.length / 2) + "</td><td>" +
+        esc(row.paper.sender_name) + "</td><td>" +
+        esc(fmtWhen(row.paper.created_at)) + "</td><td>" + status + "</td>" +
+        '<td><button class="btn small primary" data-open="' +
         esc(row.paper.id) + '">Open &amp; verify</button></td>' +
         '<td><button class="btn small danger" data-tamper="' +
-        esc(row.paper.id) + '">Test: make tampered copy</button></td></tr>';
+        esc(row.paper.id) + '">Make a tampered copy</button></td></tr>';
     }
     html += "</table></div>";
     $("controller-rows").innerHTML = html;
@@ -670,14 +831,15 @@
       renderController();
       return;
     }
-    const v = await verifyPaper(paper, user);
+    const v = await verifyPaper(paper, user, true);
     const badge = v.status === "Verified"
-      ? '<span class="badge ok">Verified</span>'
-      : '<span class="badge bad">Tampered</span>';
-    let html = '<div class="kicker">Screen 3</div>' +
+      ? '<span class="status ok">Verified</span>'
+      : '<span class="status bad">Tampered</span>';
+    let html = '<div class="sec-label">Exam Controller</div>' +
       "<h1>Opening " + esc(paper.filename) + "</h1>" +
-      '<p class="sub">From ' + esc(paper.sender_name) + " · " + badge + "</p>" +
-      '<div class="card">';
+      '<p class="lede">From ' + esc(paper.sender_name) + " · sent " +
+      esc(fmtWhen(paper.created_at)) + " · " + badge + "</p>" +
+      "<div>";
     for (const step of v.steps) {
       html += '<div class="check' + (step.ok ? "" : " fail") + '">' +
         '<span class="mark">' + (step.ok ? "&#10003;" : "&#10007;") +
@@ -702,8 +864,8 @@
     });
   }
 
-  /* TEST ACTION (pure part): copy a stored paper and flip ONE byte in
-   * the copy. The original is untouched. Returns the copy. */
+  /* Copy a stored paper and flip ONE byte in the copy, so a genuine
+   * refusal can be seen. The original is untouched. Returns the copy. */
   function createTamperedCopy(paper) {
     const data = BM.hexToBytes(paper.enc_paper_hex);
     const mid = Math.floor(data.length / 2);
@@ -714,9 +876,15 @@
       enc_paper_hex: BM.bytesToHex(data),
       filename: paper.filename + " (tampered copy)",
       tampered_copy: true,
+      created_at: new Date().toISOString(),
     });
     store.papers.push(copy);
     STORE.saveStore(store);
+    if (INS) {
+      INS.add("tampered", "Tampered copy made of " + esc(paper.filename) +
+        ": byte " + fmtInt(mid + 1) + " of " + fmtInt(data.length) +
+        " changed in the copy. The original is untouched.");
+    }
     return copy;
   }
 
@@ -730,7 +898,7 @@
       return;
     }
     createTamperedCopy(paper);
-    flash("Test action done: a copy with one flipped byte was created.");
+    flash("A copy with one changed byte was created. Open it to see it refused.");
     renderController();
   }
 
@@ -800,6 +968,47 @@
       stopRequested = true;
       stopWorkerJob(); // no-op on the fallback path
     });
+    // The attack also streams into the inspector: one live entry,
+    // updated as divisions accumulate, then a closing entry.
+    let insLast = 0;
+    const insProgress = (divisions) => {
+      if (!INS) return;
+      const now = performance.now();
+      if (now - insLast < 400) return;
+      insLast = now;
+      INS.updateLive("attack_start",
+        "Attack running on a " + nBits + "-bit modulus: " +
+        fmtInt(divisions) + " divisions tried…");
+    };
+    const insFinish = (res) => {
+      if (!INS) return;
+      INS.endLive();
+      if (res.stopped) {
+        INS.add("attack_stopped", "Attack stopped after " +
+          fmtInt(res.divisions) + " divisions (" +
+          res.factorElapsed.toFixed(1) + " s). n was not factored.");
+      } else if (res.factored) {
+        INS.add("attack_found",
+          "Attack: p found after " + fmtInt(res.divisions) +
+          " divisions — p = " + monoSpan(trunc(String(res.p), 24, 8)) +
+          ", q = " + monoSpan(trunc(String(res.q), 24, 8)) +
+          ". The private key and the paper's key follow from these.",
+          { full: "p = " + res.p + "\nq = " + res.q +
+            "\nd = " + res.d + "\nAES key = " + res.aesKeyHex });
+      } else {
+        INS.add("attack_fail",
+          "Attack: " + fmtInt(res.divisions) + " divisions in " +
+          res.factorElapsed.toFixed(1) + " s — the " + nBits +
+          "-bit modulus was not factored.");
+      }
+    };
+    if (INS) {
+      INS.updateLive("attack_start",
+        "Attack started on a " + nBits + "-bit modulus " +
+        "(n = " + monoSpan(trunc(n.toString(16), 24, 8)) + ", e = " +
+        params.e + "): trial division up to √n…",
+        { full: "n = " + n + "\ne = " + params.e });
+    }
     try {
       const out = await runWorkerJob({
         type: "attack",
@@ -812,16 +1021,20 @@
       }, (msg) => {
         lastDivisions = msg.divisions;
         panel.update(msg.divisions, nBits);
+        insProgress(msg.divisions);
       });
       panel.finish();
+      insFinish(out.result);
       return out.result;
     } catch (e) {
       if (e.userStopped || stopRequested) {
         panel.finish();
-        return {
+        const stoppedRes = {
           stopped: true, divisions: lastDivisions,
           factorElapsed: pageElapsed(), nBits: nBits,
         };
+        insFinish(stoppedRes);
+        return stoppedRes;
       }
       // Fallback: same attack on the main thread.
       const res = await ATK.attackPaper(
@@ -833,17 +1046,20 @@
           yieldHook: async (divisions) => {
             lastDivisions = divisions;
             panel.update(divisions, nBits);
+            insProgress(divisions);
             await nextFrame();
           },
         });
       panel.finish();
       if (res.stoppedBy === "user") {
-        return {
+        const stoppedRes = {
           stopped: true, divisions: res.divisions,
           factorElapsed: res.factorElapsed, nBits: nBits,
         };
+        insFinish(stoppedRes);
+        return stoppedRes;
       }
-      return {
+      const fullRes = {
         nBits: res.nBits, e: String(res.e), factored: res.factored,
         divisions: res.divisions, factorElapsed: res.factorElapsed,
         stoppedBy: res.stoppedBy, sqrtNEstimate: res.sqrtNEstimate,
@@ -854,11 +1070,13 @@
         aesKeyHex: res.aesKeyHex || null,
         recoveredPaper: res.recoveredPaper || null,
       };
+      insFinish(fullRes);
+      return fullRes;
     }
   }
 
   function stoppedHtml(res) {
-    return '<div class="success" style="background:#FFF4E0;">' +
+    return '<div class="result-box">' +
       '<h2 style="margin-top:0;">Attack stopped by you</h2>' +
       "<p>Stopped after " + res.factorElapsed.toFixed(1) + " s and " +
       fmtInt(res.divisions) + " divisions. No factor was found in that " +
@@ -868,7 +1086,7 @@
   /* ---------------- Screen 4: Attacker ---------------- */
 
   let lastAttackResult = null;
-  let demoTestPaperId = null;
+  let flowTestPaperId = null;
 
   function renderAttacker() {
     const store = STORE.loadStore();
@@ -877,8 +1095,8 @@
     sel.innerHTML = store.papers.map((p) =>
       '<option value="' + esc(p.id) + '">' + esc(p.filename) +
       " — sent to " + esc(p.receiver_name) + "</option>").join("");
-    if (demoTestPaperId && store.papers.some((p) => p.id === demoTestPaperId)) {
-      sel.value = demoTestPaperId;
+    if (flowTestPaperId && store.papers.some((p) => p.id === flowTestPaperId)) {
+      sel.value = flowTestPaperId;
     } else if (prev && store.papers.some((p) => p.id === prev)) {
       sel.value = prev;
     }
@@ -930,8 +1148,8 @@
 
   function renderAttackResult(res) {
     const box = $("atk-result");
-    let html = '<div class="success" id="attack-result" style="background:' +
-      (res.factored ? "#F9E7E4" : "#EAF6F1") + ';">';
+    let html = '<div class="result-box' + (res.factored ? " bad" : "") +
+      '" id="attack-result">';
     html += '<h2 style="margin-top:0;">Attack on ' + esc(res.target_name) +
       "'s key (" + res.nBits + "-bit n)</h2>";
     if (res.factored) {
@@ -953,7 +1171,7 @@
         esc(res.recoveredPaper) + "</pre>" +
         downloadBtn("recovered_paper.txt", res.recoveredPaper,
           "Download recovered paper");
-      html += '<p><span class="badge bad">Target key BROKEN</span></p>';
+      html += '<p><span class="status bad">Target key BROKEN</span></p>';
     } else {
       html += '<div class="check fail"><span class="mark">&#10007;</span>' +
         "<span><b>n was NOT factored.</b> Trial division stopped after " +
@@ -962,7 +1180,7 @@
       html += '<p class="note">Full attack estimate for this ' + res.nBits +
         "-bit modulus: " + esc(res.sqrtNEstimate) + " — not possible in " +
         "practice, so the AES key and the paper stay safe.</p>";
-      html += '<p><span class="badge ok">Target key SECURE</span></p>';
+      html += '<p><span class="status ok">Target key SECURE</span></p>';
     }
     html += "</div>";
     box.innerHTML = html;
@@ -985,8 +1203,8 @@
         (a.factored ? "Yes, in " + Number(a.elapsed).toFixed(2) + " s"
                     : "No, stopped at 60 s") +
         "</td><td>" +
-        (a.factored ? '<span class="badge bad">Broken</span>'
-                    : '<span class="badge ok">Secure</span>') +
+        (a.factored ? '<span class="status bad">Broken</span>'
+                    : '<span class="status ok">Secure</span>') +
         "</td></tr>";
     }
     html += "</table></div>";
@@ -1036,24 +1254,25 @@
     refreshPipeline();
   }
 
-  /* ---------------- Guided demo ---------------- */
+  /* ---------------- Run the full flow ----------------
+   * One run through the whole system with realistic office accounts.
+   * Every step uses the same code paths as the manual screens, and
+   * every value is computed as the run proceeds. */
 
-  const DEMO_PW = "demo1234";
-  let demoStage = null;
-  let demoRunning = false;
+  const FLOW_PW = "secure1234";
+  let flowStage = null;
+  let flowRunning = false;
 
-  function demoHead(title) {
-    const last = title.split("—").pop().trim().toLowerCase();
-    demoStage = { register: "register", upload: "upload",
-      verify: "verify", attack: "attack" }[last] || demoStage;
-    activeStage = demoStage;
+  function flowHead(title, stage) {
+    flowStage = stage || flowStage;
+    activeStage = flowStage;
     refreshPipeline();
     const h = document.createElement("div");
-    h.className = "demo-stage";
+    h.className = "flow-stage";
     h.textContent = title;
-    $("demo-log").appendChild(h);
+    $("flow-log").appendChild(h);
   }
-  function demoLine(html, isCheck, ok) {
+  function flowLine(html, isCheck, ok) {
     const d = document.createElement("div");
     if (isCheck) {
       d.className = "check" + (ok === false ? " fail" : "");
@@ -1064,24 +1283,24 @@
       d.className = "step-line";
       d.innerHTML = html;
     }
-    $("demo-log").appendChild(d);
+    $("flow-log").appendChild(d);
     return d;
   }
 
-  async function demoAccount(name, role, weak) {
-    const status = demoLine("Registering <b>" + esc(name) + "</b> (" +
-      esc(role) + ") — generating keys…");
+  async function flowAccount(name, role, weak) {
+    const status = flowLine("Creating the account for <b>" + esc(name) +
+      "</b> (" + esc(role) + ") — generating keys…");
     const t0 = performance.now();
     const onProgress = (msg) => {
-      status.innerHTML = "Registering <b>" + esc(name) + "</b> (" +
-        esc(role) + ") — testing prime candidates, " +
+      status.innerHTML = "Creating the account for <b>" + esc(name) +
+        "</b> (" + esc(role) + ") — testing prime candidates, " +
         fmtInt(msg.candidatesRejected) + " rejected so far · " +
         ((performance.now() - t0) / 1000).toFixed(1) + " s";
     };
-    const made = await createAccount(name, role, DEMO_PW, weak, onProgress);
+    const made = await createAccount(name, role, FLOW_PW, weak, onProgress);
     const k = made.keys;
     status.remove();
-    demoLine("<b>" + esc(name) + "</b> — RSA key pair generated (" +
+    flowLine("<b>" + esc(name) + "</b> — RSA key pair generated (" +
       made.user.rsa_bits + " bits, " + k.rsaTime.toFixed(2) + " s, " +
       fmtInt(k.rsaCandidatesTested) + " candidates tested)" +
       (role === "Teacher"
@@ -1091,68 +1310,71 @@
     return made.user;
   }
 
-  async function runGuidedDemo() {
-    if (demoRunning) return;
-    demoRunning = true;
+  async function runFullFlow() {
+    if (flowRunning) return;
+    flowRunning = true;
     clearFlash();
-    const btn = $("demo-run");
+    const btn = $("flow-run");
     btn.disabled = true;
-    $("demo-finish").classList.add("hidden");
-    $("demo-log").innerHTML = "";
-    $("demo-status").textContent = "Running — every value below is computed live.";
+    $("flow-finish").classList.add("hidden");
+    $("flow-log").innerHTML = "";
+    $("flow-status").textContent = "Running — every value below is computed as it happens.";
     try {
-      // Stage 1 — Register (real key generation for all four accounts)
-      demoHead("Stage 1 — Register");
-      const teacher = await demoAccount("Demo Teacher", "Teacher", false);
-      const controller = await demoAccount("Demo Controller", "Exam Controller", false);
-      const testCtl = await demoAccount("Demo Test Controller", "Exam Controller", true);
-      const attacker = await demoAccount("Demo Attacker", "Attacker", false);
+      // Stage 1 — Accounts (real key generation for all four accounts)
+      flowHead("Creating the accounts", "register");
+      const teacher = await flowAccount("Dr. Farhana Rahman", "Teacher", false);
+      const controller = await flowAccount("Tanvir Hasan", "Exam Controller", false);
+      const training = await flowAccount("Imran Kabir", "Exam Controller", true);
+      const attacker = await flowAccount("Arif Chowdhury", "Attacker", false);
 
-      // Stage 2 — Upload the built-in sample paper to both controllers
-      demoHead("Stage 2 — Upload");
-      const plain = new TextEncoder().encode(SAMPLE_PAPER);
-      const addStep = async (html) => { demoLine(html); await nextFrame(); };
-      demoLine("Demo Teacher uploads <b>" + SAMPLE_PAPER_NAME +
-        "</b> to Demo Controller:");
+      // Stage 2 — Send the office paper to both controllers
+      flowHead("Sending the paper", "upload");
+      const plain = new TextEncoder().encode(BUILTIN_PAPER);
+      const addStep = async (html) => { flowLine(html); await nextFrame(); };
+      flowLine("Dr. Farhana Rahman sends <b>" + BUILTIN_PAPER_NAME +
+        "</b> to Tanvir Hasan:");
       const paperReal = await performUpload(teacher, controller, plain,
-        SAMPLE_PAPER_NAME, addStep);
-      demoLine("Only the encrypted paper is stored.", true);
-      demoLine("Demo Teacher uploads the same paper to the Demo Test Controller:");
-      const paperTest = await performUpload(teacher, testCtl, plain,
-        SAMPLE_PAPER_NAME, addStep);
-      demoLine("Only the encrypted paper is stored.", true);
+        BUILTIN_PAPER_NAME, addStep);
+      flowLine("Only the sealed paper is stored.", true);
+      flowLine("Dr. Farhana Rahman sends the same paper to Imran Kabir " +
+        "(small training key):");
+      const paperTraining = await performUpload(teacher, training, plain,
+        BUILTIN_PAPER_NAME, addStep);
+      flowLine("Only the sealed paper is stored.", true);
 
-      // Stage 3 — Verify: open as controller, then a tampered copy
-      demoHead("Stage 3 — Verify");
+      // Stage 3 — The controller opens and checks; then a tampered copy
+      flowHead("Opening and checking", "verify");
       STORE.setSession(controller.username);
-      let v = await verifyPaper(paperReal, controller);
-      for (const s of v.steps) demoLine(esc(s.label), true, s.ok);
-      demoLine("Status: <b>Verified</b> — the paper opens.", true);
+      let v = await verifyPaper(paperReal, controller, true);
+      for (const s of v.steps) flowLine(esc(s.label), true, s.ok);
+      flowLine("Standing: <b>Verified</b> — the paper opens.", true);
       const copy = createTamperedCopy(paperReal);
-      demoLine("Test action: a copy of the stored paper was made and one " +
-        "byte in the copy was flipped.");
-      v = await verifyPaper(copy, controller);
-      for (const s of v.steps) demoLine(esc(s.label), true, s.ok);
-      demoLine("Status: <b>Tampered</b> — the paper is refused and never opened.", true, false);
+      flowLine("A copy of the stored paper was made and one byte in " +
+        "the copy was changed.");
+      v = await verifyPaper(copy, controller, true);
+      for (const s of v.steps) flowLine(esc(s.label), true, s.ok);
+      flowLine("Standing: <b>Tampered</b> — the paper is refused and " +
+        "never opened.", true, false);
 
-      // Stage 4 — Attack: hand over on the Attacker screen
-      demoHead("Stage 4 — Attack");
+      // Stage 4 — Hand over to the Attacker
+      flowHead("The Attacker", "attack");
       STORE.setSession(attacker.username);
-      demoTestPaperId = paperTest.id;
-      demoLine("Signed in as <b>Demo Attacker</b>. The intercepted paper " +
-        "sent to the Demo Test Controller (48-bit key) is selected on the " +
-        "Attacker screen.");
-      $("demo-status").textContent =
-        "Demo complete — continue hands-on whenever you like.";
-      $("demo-finish").classList.remove("hidden");
+      flowTestPaperId = paperTraining.id;
+      flowLine("Signed in as <b>Arif Chowdhury</b> (Attacker). The paper " +
+        "sent to Imran Kabir — the controller with the small training " +
+        "key — is selected on the Attacker screen.");
+      $("flow-status").textContent =
+        "The run is complete — everything above really happened, in this browser.";
+      $("flow-finish").classList.remove("hidden");
       renderTopbar();
+      renderAccounts();
       refreshPipeline();
     } catch (err) {
-      flash("Guided demo stopped: " + err.message);
-      $("demo-status").textContent = "The demo stopped — see the message above.";
+      flash("The run stopped: " + err.message);
+      $("flow-status").textContent = "The run stopped — see the message above.";
     } finally {
       btn.disabled = false;
-      demoRunning = false;
+      flowRunning = false;
     }
   }
 
@@ -1201,6 +1423,13 @@
       hl.diffChars + " of 64 hex characters differ · " + diffBits +
       " of 256 bits differ. That is the avalanche effect.";
     $("hl-compare").classList.remove("hidden");
+    if (INS) {
+      INS.add("lab_hash", "In the lab, one character changed ('" +
+        oldChar + "' → '" + newChar + "'): " + hl.diffChars +
+        " of 64 fingerprint characters and " + diffBits +
+        " of 256 bits changed with it.",
+        { full: "Before: " + before + "\nAfter:  " + after });
+    }
   }
 
   /* ---------------- RSA Lab ---------------- */
@@ -1321,6 +1550,11 @@
     const h = ((priv.qInv * (m1 - m2)) % priv.p + priv.p) % priv.p;
     const m = m2 + h * priv.q;
     const viaModule = RSA.decryptIntCrt(rlC, priv);
+    if (INS) {
+      INS.add("rsa_lab", "In the lab, your key (n = " + priv.n +
+        ") decrypted c = " + rlC + " by CRT: m₁ = " + m1 + ", m₂ = " +
+        m2 + ", h = " + h + ", giving m = " + m + ".");
+    }
     $("rl-crt-out").innerHTML =
       '<div class="step-line">m<sub>1</sub> = c<sup>dP</sup> mod p = <b class="mono">' + m1 + "</b></div>" +
       '<div class="step-line">m<sub>2</sub> = c<sup>dQ</sup> mod q = <b class="mono">' + m2 + "</b></div>" +
@@ -1352,6 +1586,13 @@
         primeBits: primeBits,
         yieldHook: async () => { rejected += 1; },
       });
+      if (INS) {
+        INS.add("keygen_rsa",
+          "Small key made in the lab: tested " + fmtInt(rejected + 2) +
+          " candidates, 2 primes found (" + primeBits +
+          "-bit each), modulus " + BM.bitLength(kp.publicKey.n) + " bits",
+          { full: "n = " + kp.publicKey.n + "\ne = " + kp.publicKey.e });
+      }
       const aesKey = AES.newKey();
       const iv = AES.newIv();
       const plain = new TextEncoder().encode(LAB_PAPER);
@@ -1365,13 +1606,13 @@
         ivHex: BM.bytesToHex(iv),
       };
       $("al-status").innerHTML =
-        '<div class="step-line">Weak key ready: n is <b>' + nBits +
+        '<div class="step-line">Key ready: n is <b>' + nBits +
         ' bits</b> · n = <span class="mono">' +
         esc(trunc(kp.publicKey.n.toString(16), 40, 12)) +
         '</span></div>' +
         '<div class="step-line">A fresh AES key was wrapped as ' +
         blocks.length + " RSA block(s) of " + blockSize +
-        ' byte(s), and the lab paper was encrypted (' + ct.length +
+        ' byte(s), and a paper was sealed with it (' + ct.length +
         " bytes of ciphertext).</div>" +
         '<button class="btn small danger" id="al-run" type="button">' +
         "Run the attack on this key</button>";
@@ -1385,7 +1626,7 @@
   }
 
   function alResultHtml(res, filename) {
-    let html = '<div class="success" style="background:#F9E7E4;">' +
+    let html = '<div class="result-box bad">' +
       '<h2 style="margin-top:0;">Key BROKEN — factored in ' +
       res.factorElapsed.toFixed(3) + " s (" + fmtInt(res.divisions) +
       " divisions)</h2>" +
@@ -1423,7 +1664,7 @@
       $("al-result").innerHTML = alResultHtml(res, "attack_lab_recovered_paper.txt");
     } else {
       $("al-result").innerHTML =
-        '<div class="success"><h2 style="margin-top:0;">Not factored</h2>' +
+        '<div class="result-box"><h2 style="margin-top:0;">Not factored</h2>' +
         "<p>Trial division ran out of room without finding a factor (" +
         fmtInt(res.divisions) + " divisions, stopped by: " +
         esc(res.stoppedBy) + ").</p></div>";
@@ -1474,7 +1715,7 @@
         $("al-real-result").innerHTML = alResultHtml(res, "attack_lab_recovered_paper.txt");
       } else {
         $("al-real-result").innerHTML =
-          '<div class="success"><h2 style="margin-top:0;">Real key SECURE</h2>' +
+          '<div class="result-box"><h2 style="margin-top:0;">Real key SECURE</h2>' +
           "<p>n was NOT factored in " + res.factorElapsed.toFixed(1) +
           " s (" + fmtInt(res.divisions) + " divisions tried, hard stop " +
           "at 60 s). Full attack estimate: " + esc(res.sqrtNEstimate) +
@@ -1498,65 +1739,85 @@
     }
   }
 
+  /* Sidebar routing. Send / Received / Attacker belong to the signed-in
+   * account's role; without the right account the visitor lands on
+   * Accounts with one line saying what is needed. */
+  function navTo(target) {
+    clearFlash();
+    const user = currentUser();
+    if (target === "accounts") { showView("view-accounts"); return; }
+    if (target === "labs") { showView("view-labs"); return; }
+    if (target === "activity") {
+      document.body.classList.add("show-activity");
+      document.querySelectorAll(".side-nav [data-view]").forEach((b) =>
+        b.classList.toggle("active", b.dataset.view === "activity"));
+      const log = $("inspector-log");
+      if (log) log.scrollTop = log.scrollHeight;
+      return;
+    }
+    if (!user) {
+      showView("view-accounts");
+      flash("Sign in first — or run the full flow above and everything is set up for you.");
+      return;
+    }
+    if (target === "send") {
+      if (user.role === "Teacher") {
+        showView("view-teacher"); renderTeacher();
+      } else {
+        showView("view-accounts");
+        flash("You are signed in as " + user.name + " (" + roleNote(user) +
+          "). Only a Teacher account can send papers.");
+      }
+    } else if (target === "received") {
+      if (user.role === "Exam Controller") {
+        showView("view-controller"); renderController();
+      } else {
+        showView("view-accounts");
+        flash("You are signed in as " + user.name + " (" + roleNote(user) +
+          "). Received papers belong to an Exam Controller account.");
+      }
+    } else if (target === "attacker") {
+      if (user.role === "Attacker") {
+        showView("view-attacker"); renderAttacker();
+      } else {
+        showView("view-accounts");
+        flash("You are signed in as " + user.name + " (" + roleNote(user) +
+          "). The Attacker screen belongs to an Attacker account.");
+      }
+    }
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
-    // main screens
+    // forms
     $("register-form").addEventListener("submit", onRegister);
     $("login-form").addEventListener("submit", onLogin);
     $("upload-form").addEventListener("submit", onUpload);
-    $("goto-register").addEventListener("click", (e) => {
-      e.preventDefault(); clearFlash(); showView("view-register");
-    });
-    $("goto-login").addEventListener("click", (e) => {
-      e.preventDefault(); clearFlash(); renderLogin(); showView("view-login");
-    });
-    $("logout-link").addEventListener("click", () => {
-      STORE.setSession(null);
-      clearFlash();
-      renderLogin();
-      showView("view-home");
-    });
     $("atk-paper").addEventListener("change", renderAttackerDetail);
-    $("use-sample").addEventListener("click", () => {
-      sampleChosen = true;
+    $("use-builtin").addEventListener("click", () => {
+      builtinChosen = true;
       $("paper").value = "";
-      $("sample-chosen").textContent =
-        " — " + SAMPLE_PAPER_NAME + " will be uploaded.";
+      $("builtin-chosen").textContent =
+        " — " + BUILTIN_PAPER_NAME + " will be sent.";
     });
     $("paper").addEventListener("change", () => {
       if ($("paper").files[0]) {
-        sampleChosen = false;
-        $("sample-chosen").textContent = "";
+        builtinChosen = false;
+        $("builtin-chosen").textContent = "";
       }
     });
 
-    // nav + home
-    document.querySelectorAll("[data-nav]").forEach((el) =>
+    // sidebar
+    document.querySelectorAll(".side-nav [data-view]").forEach((el) =>
       el.addEventListener("click", (e) => {
         e.preventDefault();
-        clearFlash();
-        const target = el.dataset.nav;
-        if (target === "home") showView("view-home");
-        else if (target === "demo") showView("view-demo");
-        else if (target === "labs") {
-          if (el.dataset.lab) gotoLab(el.dataset.lab);
-          else showView("view-labs");
-        } else if (target === "screens") {
-          if (currentUser()) goDashboard();
-          else { renderLogin(); showView("view-login"); }
-        }
+        navTo(el.dataset.view);
       }));
-    $("home-demo").addEventListener("click", () => showView("view-demo"));
-    $("home-register").addEventListener("click", () => showView("view-register"));
-    $("home-login").addEventListener("click", () => {
-      renderLogin(); showView("view-login");
-    });
-    $("home-dashboard").addEventListener("click", goDashboard);
 
-    // guided demo
-    $("demo-run").addEventListener("click", runGuidedDemo);
-    $("demo-to-attacker").addEventListener("click", () => {
+    // full flow
+    $("flow-run").addEventListener("click", runFullFlow);
+    $("flow-to-attacker").addEventListener("click", () => {
       clearFlash();
-      goDashboard(); // session is the Demo Attacker
+      goDashboard(); // the session is the Attacker from the run
     });
 
     // labs
@@ -1576,9 +1837,10 @@
 
     // first paint
     renderLogin();
+    renderAccounts();
     hlUpdate();
     rlRenderMsgs();
     if (currentUser()) goDashboard();
-    else showView("view-home");
+    else showView("view-accounts");
   });
 })();
