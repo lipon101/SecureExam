@@ -75,6 +75,7 @@ js/           Crypto modules above, plus store.js (public/private split),
               worker.js (keygen + attack in a Web Worker),
               inspector.js (live log), app.js (screens and the 12 steps)
 web-screenshots/   Screenshots of this code
+report/            Project report (SecureExam_Report.pdf)
 ```
 
 ## Run locally
