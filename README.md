@@ -2,164 +2,98 @@
 
 # SecureExam
 
-**A secure exam question paper transmission system — built from scratch with hybrid cryptography.**
+**Send an exam paper nobody can read or change.**
 
-The teacher sends a question paper to the exam controller so that **no one else can read it**,
-**any change is detected**, and **the sender can be proved** — then an Attacker tries to break it.
+A teacher sends the final exam to the exam controller. Four pieces of real
+cryptography keep it secret, prove it was not touched, and prove who sent it.
+Then an attacker tries to break in.
 
-[![Live](https://img.shields.io/badge/Live-Try%20it%20in%20your%20browser-0e7a5f?style=for-the-badge)](https://lipon101.github.io/SecureExam/)
-[![Course](https://img.shields.io/badge/Course-CSE%20446%20Cryptography%20Lab-1f3864?style=for-the-badge)](https://github.com/lipon101/SecureExam)
-[![JavaScript](https://img.shields.io/badge/Vanilla%20JS%20%2B%20BigInt-No%20dependencies-c9a227?style=for-the-badge)](index.html)
+[![Live](https://img.shields.io/badge/Live-lipon101.github.io%2FSecureExam-0e7a5f?style=for-the-badge)](https://lipon101.github.io/SecureExam/)
+[![Course](https://img.shields.io/badge/CSE%20446-Cryptography%20Lab-1f3864?style=for-the-badge)](https://github.com/lipon101/SecureExam)
+[![Stack](https://img.shields.io/badge/Vanilla%20JS%20%2B%20BigInt-No%20dependencies-c9a227?style=for-the-badge)](index.html)
 
 </div>
 
----
+![SecureExam home screen](web-screenshots/00_start.png)
 
-## Try it live
+## Try it
 
-### ▶ https://lipon101.github.io/SecureExam/
+**▶ https://lipon101.github.io/SecureExam/** — runs entirely in your browser.
+No server, no sign-up, nothing to install.
 
-SecureExam runs **entirely in your browser** — no server, no sign-up, nothing to install.
-Press **Start step by step** and do the whole journey one click at a time: the teacher gets
-her keys, sends the paper, the controller opens and verifies it, and the Attacker tries to
-break the weak key and then the real key. Each step explains in plain words what just happened.
-Your accounts, keys and papers never leave your own browser.
+Press **Start step by step**: 12 short steps, one click at a time — the teacher
+gets her keys, sends the paper, the controller opens and verifies it, and the
+attacker breaks the weak key but not the real one. Every step explains in plain
+words what just happened. Accounts, keys and papers never leave your browser.
 
-![Home screen — "Send an exam paper nobody can read or change", with the Teacher, Controller and Attacker diagram](web-screenshots/00_start.png)
+## The four tools
 
----
-
-## Screenshots
-
-Every screenshot below is from this exact code, taken during one real run of the
-12 steps. The values change on every run because the keys are made from fresh
-random prime numbers.
-
-**Step 1 — Give the teacher a key pair** (Miller–Rabin prime search + RSA-2048 + ElGamal)
-
-![Step 1 — the teacher's keys are generated](web-screenshots/01_step1_teacher_keys.png)
-
-**Step 5 — Take the paper's fingerprint** (SHA-256)
-
-![Step 5 — the SHA-256 fingerprint of the paper](web-screenshots/02_step5_fingerprint.png)
-
-**Step 8 — Seal the key and send it** (RSA key wrapping)
-
-![Step 8 — the AES key is sealed with the controller's public key and the paper is sent](web-screenshots/03_step8_send.png)
-
-**Step 9 — The controller opens it** (RSA with CRT + fingerprint and signature checks → Verified)
-
-![Step 9 — the controller opens the paper and every check passes: Verified](web-screenshots/04_step9_verified.png)
-
-**Step 11 — The attacker breaks the weak key** (trial-division factoring of the 48-bit training key)
-
-![Step 11 — the attacker factors the weak key and recovers the paper](web-screenshots/05_step11_broken.png)
-
-**Step 12 — The attacker tries the real key** (same attack against RSA-2048, live division counter)
-
-![Step 12 — attacking the real 2048-bit key with the live counter running](web-screenshots/06_step12_real_key.png)
-
----
-
-## Why this project exists
-
-Question papers are often shared by email or pen drive. Anyone who gets the file can read or
-leak it, and nobody can tell whether it was changed. SecureExam replaces trust with
-cryptography and gives three guarantees:
-
-| Guarantee | Meaning | Provided by |
+| Tool | Algorithm | Job |
 |---|---|---|
-| **Confidentiality** | Only the intended controller can read the paper | AES + RSA |
-| **Integrity** | A change of even one byte is detected before opening | SHA-256 + signature |
-| **Authenticity** | The controller can prove which teacher sent the paper | ElGamal signature |
+| **Fingerprint** | SHA-256 | A short code made from the whole paper. Change one letter and the code changes completely. |
+| **Stamp** | ElGamal signature | Only the teacher can make it, anyone can check it. Proves who sent the paper. |
+| **Lock** | AES-128-CBC | Turns the paper into unreadable bytes with a fresh secret key for every paper. |
+| **Envelope** | RSA-2048 | Locks that secret key with the controller's public key, so only the controller can open it. |
 
----
+**Send:** fingerprint → stamp → lock the paper → seal the key. Only the locked
+paper is stored.
+**Open:** unseal the key (RSA with CRT) → unlock the paper → check the
+fingerprint and the stamp → **Verified**, or **Tampered** and refused.
 
-## How it works
+## Written from scratch
 
-**Teacher side** — hash the paper (SHA-256) → sign the hash (ElGamal) → encrypt the paper
-(AES, fresh key) → encrypt the AES key (RSA, controller's public key) → only the
-**encrypted paper** is stored.
+Per the project brief, only AES and SHA-256 use a library (WebCrypto).
+Everything else is hand-written:
 
-**Controller side** — decrypt the AES key (RSA with **CRT**) → decrypt the paper (AES) →
-recompute the hash → verify the signature → **Verified** (paper opens) or **Tampered**
-(paper is refused).
+- **Miller–Rabin** prime generation, 40 rounds — `js/miller_rabin.js`
+- **RSA** key generation, key wrapping, **CRT** decryption — `js/rsa_core.js`
+- **ElGamal** signature over the SHA-256 hash — `js/elgamal.js`
+- **Trial-division factoring** attack — `js/attacker.js`
 
-| Component | Implementation |
-|---|---|
-| AES-128-CBC, fresh 16-byte key + IV per paper | WebCrypto — library use allowed by the brief |
-| SHA-256 | WebCrypto — library use allowed by the brief |
-| RSA key generation, encryption, **CRT decryption** | **Written from scratch** (`js/rsa_core.js`) |
-| Prime generation — Miller–Rabin test (40 rounds) | **Written from scratch** (`js/miller_rabin.js`) |
-| ElGamal digital signature (signs the SHA-256 hash) | **Written from scratch** (`js/elgamal.js`) |
-| Trial-division factoring attack | **Written from scratch** (`js/attacker.js`) |
-
-Key parameters: RSA-2048 (two 1024-bit primes with the top two bits set, so the modulus is
-exactly 2048 bits; e = 65537) · ElGamal 512-bit prime · weak training key from two 24-bit
-primes (≈ 48-bit modulus, AES key wrapped as 4 × 4-byte blocks).
-
----
+Parameters: RSA-2048 (two 1024-bit primes, top two bits set so the modulus is
+exactly 2048 bits, e = 65537) · ElGamal 512-bit prime · weak training key from
+two 24-bit primes (≈ 48-bit modulus).
 
 ## Security evaluation
 
-The Attacker sees only the encrypted paper, the encrypted AES key and the public key (n, e).
-His only way in is to factor n by trial division:
+The attacker sees only the locked paper, the sealed key and the public key (n, e).
+His only way in is factoring n:
 
-| Target | Modulus | Outcome |
-|---|---|---|
-| Training controller (weak key) | ≈ 48-bit | **Broken** — factored in well under a second; p, q and d recovered, AES key recovered, paper read |
-| Exam controller (real key) | 2048-bit | **Secure** — not factored inside the 60-second limit; a full attack needs ≈ 2¹⁰²⁴ divisions |
+- **Weak key (≈ 48-bit): broken** in well under a second — p, q, d and the AES
+  key recovered, paper read.
+- **Real key (2048-bit): secure** — not factored inside the 60-second limit;
+  the full attack needs ≈ 2¹⁰²⁴ divisions.
+- **One byte changed:** fingerprint mismatch → **Tampered** → never opened.
 
-A copy of a paper with one byte changed fails the fingerprint check, is marked
-**Tampered**, and is never opened (Step 10).
-
----
-
-## Repository layout
+## Layout
 
 ```
-SecureExam/
-├── index.html          # The whole interface — Home, Step by step, Accounts,
-│                       # Send a paper, Received papers, Attacker, Try it yourself,
-│                       # How it works
-├── css/
-│   └── style.css       # All styling, no framework
-├── js/
-│   ├── bigmath.js      # BigInt helpers (modular inverse, modular exponent)
-│   ├── miller_rabin.js # Prime generation — Miller–Rabin, 40 rounds
-│   ├── rsa_core.js     # RSA key generation, wrapping, CRT decryption
-│   ├── elgamal.js      # ElGamal signature — sign and verify
-│   ├── aes_wrap.js     # AES-128-CBC via WebCrypto
-│   ├── attacker.js     # Trial-division factoring attack
-│   ├── store.js        # Public store / private store split (localStorage)
-│   ├── worker.js       # Key generation and attack run in a Web Worker
-│   ├── inspector.js    # The live log — every operation, with its real values
-│   └── app.js          # Screens, the 12 steps, and all interaction
-├── web-screenshots/    # Screenshots of this code, one real run (see above)
-└── README.md
+index.html    Interface — Home, Step by step, Accounts, Send a paper,
+              Received papers, Attacker, Try it yourself, How it works
+css/          All styling, no framework
+js/           Crypto modules above, plus store.js (public/private split),
+              worker.js (keygen + attack in a Web Worker),
+              inspector.js (live log), app.js (screens and the 12 steps)
+web-screenshots/   Screenshots of this code
 ```
 
-## Run it locally
-
-Open `index.html` in a browser, or serve the folder:
+## Run locally
 
 ```bash
 python3 -m http.server 8000   # then visit http://localhost:8000
 ```
 
-No build step and no dependencies — plain HTML, CSS and JavaScript.
+No build step, no dependencies.
 
-## Honest limitations
+## Limitations
 
-- Each visitor's accounts, keys and papers are stored only in their own browser
-  (localStorage, ≈ 5 MB), so it suits text-sized papers, and two people cannot
-  exchange papers through the hosted page. The public/private store split models
-  the real rule that private keys stay with their owners.
-- AES is used in CBC mode; an authenticated mode such as GCM is the natural
-  production upgrade.
+Data lives only in each visitor's browser (localStorage, ≈ 5 MB), so it suits
+text-sized papers and two people cannot exchange papers through the hosted
+page. AES-CBC is used; an authenticated mode such as GCM is the production
+upgrade.
 
 ## Author
 
 **Md. Torikul Islam Lipon** — ID 22235103255 · Intake 51 · Section 12
 Department of CSE, Bangladesh University of Business and Technology (BUBT)
-Course: CSE 446 — Introduction to Cryptography Lab · Individual project
+CSE 446 — Introduction to Cryptography Lab · Individual project
