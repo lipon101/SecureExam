@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SecureExam</title>
+<meta name="claude:search" content="SecureExam is an interactive cryptography lab project that shows how an exam paper travels safely from a teacher to an exam controller. You step through SHA-256 hashing, an ElGamal signature, AES encryption and RSA key wrapping, then watch an attacker break a small RSA key and fail on a 2048-bit one. It has a deep green, modern app layout with an animated diagram, hands-on labs and pseudocode for every algorithm.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div class="app">
+
+  <!-- ======================= SIDEBAR ======================= -->
+  <aside class="side">
+    <div class="brand-block">
+      <svg class="brand-logo" viewBox="0 0 40 40" aria-hidden="true">
+        <rect width="40" height="40" rx="11" fill="#e6f5c8"/>
+        <path d="M13 18v-3a7 7 0 0 1 14 0v3" fill="none" stroke="#00463c" stroke-width="3" stroke-linecap="round"/>
+        <rect x="10" y="18" width="20" height="14" rx="3" fill="#00463c"/>
+        <circle cx="20" cy="24" r="2.2" fill="#e6f5c8"/><rect x="19" y="25" width="2" height="4" rx="1" fill="#e6f5c8"/>
+      </svg>
+      <div><div class="brand">SecureExam</div>
+      <div class="brand-sub">Safe exam paper delivery</div></div>
+    </div>
+    <nav class="side-nav" aria-label="Main">
+      <button type="button" data-view="home">Home</button>
+      <button type="button" data-view="walkthrough">Step by step</button>
+      <button type="button" data-view="accounts">Accounts</button>
+      <button type="button" data-view="send">Send a paper</button>
+      <button type="button" data-view="received">Received papers</button>
+      <button type="button" data-view="attacker">Attacker</button>
+      <button type="button" data-view="labs">Try it yourself</button>
+      <button type="button" data-view="how">How it works</button>
+      <button type="button" data-view="activity" class="only-narrow">Activity</button>
+    </nav>
+    <button type="button" id="inspector-toggle" class="side-toggle"
+      aria-expanded="false">Show the live log</button>
+    <div class="side-progress">
+      <div class="side-label">Your progress</div>
+      <ul id="side-progress">
+        <li data-stage="register">Accounts &amp; keys</li>
+        <li data-stage="upload">Paper sent</li>
+        <li data-stage="verify">Paper checked</li>
+        <li data-stage="attack">Attack tried</li>
+      </ul>
+    </div>
+    <div class="side-user" id="side-user"></div>
+  </aside>
+
+  <!-- ======================= MAIN ======================= -->
+  <main class="main" id="main">
+    <div id="flash-area" role="status"></div>
+
+    <!-- ============ START (home) ============ -->
+    <section class="view" id="view-home">
+      <div class="home-hero">
+        <div>
+          <p class="home-kicker">CSE 446 Cryptography Lab project</p>
+          <h1 class="home-title">Send an exam paper nobody can read or change</h1>
+          <p class="home-lede">A teacher sends the final exam to the exam
+          controller. Four pieces of real cryptography keep it secret and
+          prove it was not touched. Then an attacker tries to break in.</p>
+          <div class="home-actions">
+            <button class="btn home-start" id="home-start" type="button">Start step by step</button>
+            <button class="btn home-auto-btn" id="home-auto" type="button">Run it all at once</button>
+          </div>
+          <p class="home-note">12 short steps, about 5 minutes. Nothing
+          happens until you press a button.</p>
+        </div>
+        <svg class="journey" viewBox="0 0 520 330" role="img"
+          aria-label="Diagram: the teacher's paper is hashed, signed, locked with AES and its key locked with RSA, then delivered to the controller. An attacker in the middle can only see the locked package.">
+          <!-- teacher -->
+          <g transform="translate(20,40)">
+            <circle cx="40" cy="34" r="30" fill="#005c4f"/>
+            <circle cx="40" cy="26" r="10" fill="#e6f5c8"/>
+            <path d="M22 52a18 14 0 0 1 36 0" fill="#e6f5c8"/>
+            <text class="lbl" x="40" y="88" text-anchor="middle">Teacher</text>
+            <text class="sub" x="40" y="106" text-anchor="middle">locks and signs</text>
+          </g>
+          <!-- controller -->
+          <g transform="translate(400,40)">
+            <circle cx="40" cy="34" r="30" fill="#005c4f"/>
+            <circle cx="40" cy="26" r="10" fill="#e6f5c8"/>
+            <path d="M22 52a18 14 0 0 1 36 0" fill="#e6f5c8"/>
+            <text class="lbl" x="40" y="88" text-anchor="middle">Controller</text>
+            <text class="sub" x="40" y="106" text-anchor="middle">opens and checks</text>
+          </g>
+          <path class="flow" d="M100 74 H400"/>
+          <!-- package travelling -->
+          <g class="packet">
+            <g transform="translate(100,52)">
+              <rect width="44" height="34" rx="6" fill="#e6f5c8"/>
+              <path d="M0 4 L22 20 L44 4" fill="none" stroke="#00463c" stroke-width="2.5"/>
+              <circle cx="36" cy="28" r="8" fill="#ff6f59"/>
+              <path d="M32.5 28 l2.5 2.5 l4.5 -5" fill="none" stroke="#fff" stroke-width="2"/>
+            </g>
+          </g>
+          <!-- four tools -->
+          <g transform="translate(14,180)">
+            <g><rect width="114" height="58" rx="10" fill="#005c4f"/>
+              <text class="lbl" x="57" y="26" text-anchor="middle">Fingerprint</text>
+              <text class="sub" x="57" y="45" text-anchor="middle">SHA-256</text></g>
+            <g transform="translate(126,0)"><rect width="114" height="58" rx="10" fill="#005c4f"/>
+              <text class="lbl" x="57" y="26" text-anchor="middle">Stamp</text>
+              <text class="sub" x="57" y="45" text-anchor="middle">ElGamal</text></g>
+            <g transform="translate(252,0)"><rect width="114" height="58" rx="10" fill="#005c4f"/>
+              <text class="lbl" x="57" y="26" text-anchor="middle">Lock</text>
+              <text class="sub" x="57" y="45" text-anchor="middle">AES-128</text></g>
+            <g transform="translate(378,0)"><rect width="114" height="58" rx="10" fill="#005c4f"/>
+              <text class="lbl" x="57" y="26" text-anchor="middle">Envelope</text>
+              <text class="sub" x="57" y="45" text-anchor="middle">RSA-2048</text></g>
+          </g>
+          <!-- attacker -->
+          <g transform="translate(250,262)">
+            <path class="atk" d="M0 0 V-170"/>
+            <circle cx="0" cy="22" r="20" fill="#ff6f59"/>
+            <rect x="-13" y="14" width="26" height="7" rx="3" fill="#00463c"/>
+            <text class="bad-lbl" x="30" y="20">Attacker</text>
+            <text class="sub" x="30" y="38">sees only the locked package</text>
+          </g>
+        </svg>
+      </div>
+
+      <h2 class="home-h2">Four tools, one job</h2>
+      <div class="tools">
+        <div class="tool">
+          <div class="tool-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3a8 8 0 0 0-8 8v2"/><path d="M12 7a4 4 0 0 0-4 4v4"/><path d="M12 11v8"/><path d="M16 11a4 4 0 0 0-4-4"/><path d="M20 13v-2a8 8 0 0 0-3-6.2"/><path d="M16 15v3"/></svg></div>
+          <b>Fingerprint</b><span class="algo">SHA-256 hash</span>
+          <span>A short code made from the whole paper. Change one letter and the code changes completely.</span>
+        </div>
+        <div class="tool">
+          <div class="tool-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 4h6l-1 7h-4z"/><path d="M5 15h14v3H5z"/><path d="M4 21h16"/></svg></div>
+          <b>Stamp</b><span class="algo">ElGamal signature</span>
+          <span>Only the teacher can make it. Anyone can check it. It proves who sent the paper.</span>
+        </div>
+        <div class="tool">
+          <div class="tool-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div>
+          <b>Lock</b><span class="algo">AES-128 encryption</span>
+          <span>Turns the paper into unreadable bytes with a fresh secret key. Fast, even for big files.</span>
+        </div>
+        <div class="tool">
+          <div class="tool-ico"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 8l9 6 9-6"/></svg></div>
+          <b>Envelope</b><span class="algo">RSA key wrapping</span>
+          <span>Locks that secret key with the controller's public key, so only the controller can open it.</span>
+        </div>
+      </div>
+
+      <h2 class="home-h2">Who is in the story</h2>
+      <div class="home-people">
+        <div class="home-person"><b>The teacher</b>
+          <span>Writes the paper, fingerprints it, stamps it and locks it.</span></div>
+        <div class="home-person"><b>The exam controller</b>
+          <span>Opens the paper and checks nobody changed it.</span></div>
+        <div class="home-person attacker"><b>The attacker</b>
+          <span>Steals the locked package and tries to read it without the key.</span></div>
+      </div>
+
+      <p class="home-academic">CSE 446 Introduction to Cryptography Lab ·
+      Md. Torikul Islam Lipon, ID 22235103255, Intake 51, Section 12, BUBT</p>
+    </section>
+
+    <!-- ============ ACCOUNTS (register / sign in / full flow) ============ -->
+    <section class="view" id="view-accounts">
+      <div class="sec-label">SecureExam</div>
+      <h1>Accounts</h1>
+      <p class="lede">Create an account or sign in. Each new account
+      gets its own fresh keys, made right here in your browser.</p>
+
+      <div class="rule-block" id="flow-panel">
+        <h2>Run the whole story at once</h2>
+        <p class="one-line">The same 12 steps, done for you in a few
+        seconds.</p>
+        <button class="btn" id="flow-run" type="button">Run it by itself</button>
+        <span class="note" id="flow-status">Making real keys takes a few seconds.</span>
+        <p class="note">Password for all four accounts: <span class="mono">secure1234</span></p>
+        <div id="flow-log" class="flow-log"></div>
+        <div id="flow-finish" class="hidden">
+          <p><b>The run is complete.</b> You are signed in as Arif Chowdhury,
+          the Attacker, and the paper sent to the controller with the small
+          training key is selected — press <b>Try to break</b>.</p>
+          <button class="btn" id="flow-to-attacker" type="button">Open the Attacker screen</button>
+        </div>
+      </div>
+
+      <h2>New account</h2>
+      <form id="register-form" class="ruled-form">
+        <div class="field">
+          <label for="reg-name">Full name</label>
+          <input type="text" id="reg-name" name="name" placeholder="e.g. Dr. Farhana Rahman" required>
+        </div>
+        <div class="field">
+          <label for="reg-role">Role</label>
+          <select id="reg-role" name="role">
+            <option>Teacher</option>
+            <option>Exam Controller</option>
+            <option>Attacker</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="reg-password">Password</label>
+          <input type="password" id="reg-password" name="password" required>
+        </div>
+        <label class="checkline">
+          <input type="checkbox" id="reg-weak" name="weak_key" value="yes">
+          Give this controller a tiny 48-bit training key (exam
+          controllers only). It is weak on purpose, so the attacker can
+          break it and show why key size matters.
+        </label>
+        <button class="btn primary" type="submit" id="reg-submit">Create account</button>
+        <div class="progress hidden" id="reg-progress">
+          <span class="spinner"></span><span id="reg-progress-text">Generating keys…</span>
+        </div>
+      </form>
+      <div class="result-box hidden" id="key-result"></div>
+
+      <h2>Sign in</h2>
+      <form id="login-form" class="ruled-form">
+        <div class="field">
+          <label for="login-username">Account</label>
+          <select id="login-username" name="username"></select>
+        </div>
+        <p class="note hidden" id="login-empty">No accounts yet. Create one above.</p>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <input type="password" id="login-password" name="password" required>
+        </div>
+        <button class="btn" type="submit">Sign in</button>
+      </form>
+
+      <h2>Accounts in this browser</h2>
+      <div id="accounts-list"></div>
+    </section>
+
+    <!-- ============ STEP BY STEP (presenter walkthrough) ============ -->
+    <section class="view hidden" id="view-walkthrough">
+      <div class="sec-label">Step by step</div>
+      <div id="wt-body"></div>
+    </section>
+
+    <!-- ============ TEACHER ============ -->
+    <section class="view hidden" id="view-teacher">
+      <div class="sec-label">Teacher</div>
+      <h1>Send a paper</h1>
+      <p class="lede">Your paper is fingerprinted, stamped and locked
+      before it leaves. Only the locked copy is stored.</p>
+      <form id="upload-form" class="ruled-form">
+        <div class="field">
+          <label for="paper">Question paper</label>
+          <input type="file" id="paper" name="paper">
+        </div>
+        <p class="note">No file handy? Use the sample paper:
+          <button type="button" class="linklike" id="use-builtin">CSE-446_Final_Exam.pdf</button>
+          <span class="note" id="builtin-chosen"></span></p>
+        <div class="field">
+          <label for="receiver">Send to</label>
+          <select id="receiver" name="receiver"></select>
+        </div>
+        <p class="note hidden" id="teacher-empty">No exam controller yet. Create one under Accounts first.</p>
+        <button class="btn primary" type="submit" id="upload-submit">Lock and send the paper</button>
+      </form>
+      <div class="result-box hidden" id="upload-result"></div>
+    </section>
+
+    <!-- ============ CONTROLLER ============ -->
+    <section class="view hidden" id="view-controller">
+      <div class="sec-label">Exam Controller</div>
+      <h1>Received papers</h1>
+      <p class="lede">Papers sent to you. Each one is unlocked and
+      checked again every time you open it.</p>
+      <div id="controller-rows"></div>
+      <p class="note">“Make a tampered copy” changes one byte in a copy,
+      so you can watch the system refuse it. The original stays safe.</p>
+    </section>
+
+    <!-- ============ OPEN PAPER ============ -->
+    <section class="view hidden" id="view-open">
+      <div id="open-body"></div>
+    </section>
+
+    <!-- ============ ATTACKER ============ -->
+    <section class="view hidden" id="view-attacker">
+      <div class="sec-label">Attacker</div>
+      <h1>Attacker</h1>
+      <p class="lede">The attacker has stolen the locked package. They
+      can see the locked paper, the locked key and the controller's
+      public key, but no private key and no password.</p>
+      <div class="field">
+        <label for="atk-paper">Intercepted message</label>
+        <select id="atk-paper"></select>
+      </div>
+      <p class="note hidden" id="atk-empty">Nothing to steal yet. Papers appear here once a teacher sends one.</p>
+      <div id="atk-detail"></div>
+      <div id="atk-live" class="livebox hidden"></div>
+      <div id="atk-result"></div>
+      <div id="atk-history"></div>
+    </section>
+
+    <!-- ============ LABS ============ -->
+    <section class="view hidden" id="view-labs">
+      <div class="sec-label">Try it yourself</div>
+      <h1>Three quick experiments</h1>
+      <p class="lede">Small numbers, real maths. Every value is worked
+      out live in front of you.</p>
+      <div class="play-list">
+        <button type="button" class="play-item" data-lab-link="hash">
+          <b>Change one letter</b>
+          <span>See how a fingerprint reacts to a tiny change.</span>
+        </button>
+        <button type="button" class="play-item" data-lab-link="rsa">
+          <b>Build your own RSA key</b>
+          <span>Choose two primes and lock a number.</span>
+        </button>
+        <button type="button" class="play-item" data-lab-link="attack">
+          <b>Break a small key</b>
+          <span>Split a small public number and take the paper back.</span>
+        </button>
+      </div>
+
+      <div class="lab" id="lab-hash">
+        <h2>Change one letter (SHA-256)</h2>
+        <p class="one-line">Type anything. Then change one character and compare the two fingerprints.</p>
+        <div class="field">
+          <label for="hl-input">Text to fingerprint</label>
+          <textarea id="hl-input" rows="3">CSE 446 Final Examination</textarea>
+        </div>
+        <div class="kv"><span class="k">Fingerprint (SHA-256)</span>
+          <span class="v mono" id="hl-hash">…</span>
+          <button type="button" class="icon-btn" data-copy-target="hl-hash" title="Copy hash" aria-label="Copy hash"><svg viewBox="0 0 24 24" width="15" height="15"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 15V6a2 2 0 0 1 2-2h9" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
+        </div>
+        <button class="btn small" id="hl-change" type="button">Change one character</button>
+        <div id="hl-compare" class="hidden">
+          <div class="kv"><span class="k">Before</span><span class="v mono" id="hl-a"></span></div>
+          <div class="kv"><span class="k">After</span><span class="v mono" id="hl-b"></span></div>
+          <p class="note" id="hl-diff-line"></p>
+        </div>
+      </div>
+
+      <div class="lab" id="lab-rsa">
+        <h2>Build your own RSA key</h2>
+        <p class="one-line">Pick two primes and an exponent. You get a working key, then lock and unlock a number with it.</p>
+        <div class="grid3">
+          <div class="field"><label for="rl-p">Prime p</label><input type="text" id="rl-p" inputmode="numeric" value="61"></div>
+          <div class="field"><label for="rl-q">Prime q</label><input type="text" id="rl-q" inputmode="numeric" value="53"></div>
+          <div class="field"><label for="rl-e">Public exponent e</label><input type="text" id="rl-e" inputmode="numeric" value="17"></div>
+        </div>
+        <div id="rl-msgs" class="lab-msgs" aria-live="polite"></div>
+        <button class="btn small" id="rl-compute" type="button">Compute the keys</button>
+        <div id="rl-keys"></div>
+        <div id="rl-crypt" class="hidden">
+          <div class="grid3">
+            <div class="field"><label for="rl-m">Message number m (0 ≤ m &lt; n)</label><input type="text" id="rl-m" inputmode="numeric" value="65"></div>
+          </div>
+          <div id="rl-m-msgs" class="lab-msgs" aria-live="polite"></div>
+          <button class="btn small" id="rl-encrypt" type="button">Encrypt: c = m<sup>e</sup> mod n</button>
+          <div id="rl-c-out"></div>
+          <button class="btn small" id="rl-decrypt" type="button">Decrypt with CRT</button>
+          <div id="rl-crt-out"></div>
+        </div>
+      </div>
+
+      <div class="lab" id="lab-attack">
+        <h2>Break a small key (factoring)</h2>
+        <p class="one-line">Make a key with a small modulus, lock a paper with it, then split the modulus and read the paper.</p>
+        <div class="field">
+          <label for="al-bits">Modulus size</label>
+          <select id="al-bits">
+            <option value="24">24-bit n (two 12-bit primes)</option>
+            <option value="32" selected>32-bit n (two 16-bit primes)</option>
+            <option value="40">40-bit n (two 20-bit primes)</option>
+            <option value="48">48-bit n (two 24-bit primes)</option>
+          </select>
+        </div>
+        <button class="btn small" id="al-gen" type="button">Generate key &amp; seal a paper</button>
+        <div id="al-status"></div>
+        <div id="al-live" class="livebox hidden"></div>
+        <div id="al-result"></div>
+        <hr class="sep">
+        <p class="one-line">Now the same attack on a real 2,048-bit key, made fresh, attacked for a full 60 seconds.</p>
+        <button class="btn small danger" id="al-real-run" type="button">Generate a real 2,048-bit key and attack it</button>
+        <div id="al-real-live" class="livebox hidden"></div>
+        <div id="al-real-result"></div>
+      </div>
+    </section>
+
+    <!-- ============ HOW IT WORKS (problem, solution, pseudocode) ============ -->
+    <section class="view hidden" id="view-how">
+      <div class="sec-label">How it works</div>
+      <h1>The problem, the fix, and the pseudocode</h1>
+      <p class="lede">Everything you need to explain SecureExam: what
+      goes wrong without cryptography, how each algorithm fixes it, and
+      the exact steps the code follows.</p>
+      <nav class="rep-nav" aria-label="Sections">
+        <a href="#how-problem">Problem</a>
+        <a href="#how-solution">Solution</a>
+        <a href="#how-send">Send</a>
+        <a href="#how-receive">Receive</a>
+        <a href="#how-mr">Miller-Rabin</a>
+        <a href="#how-rsa">RSA</a>
+        <a href="#how-crt">RSA with CRT</a>
+        <a href="#how-elg">ElGamal</a>
+        <a href="#how-atk">Attack</a>
+        <a href="#how-files">Code map</a>
+      </nav>
+
+      <div class="rep-sec" id="how-problem">
+        <h2>The problem</h2>
+        <p>Exam papers travel by email, pen drive or a shared folder
+        before the exam. Three things can go wrong on the way:</p>
+        <div class="pq">
+          <div class="p"><b>Leak</b>Someone copies the paper and reads the questions early.</div>
+          <div class="p"><b>Change</b>Someone edits a question or the marks, and nobody notices.</div>
+          <div class="p"><b>Fake sender</b>Someone sends a fake paper that looks like the teacher's.</div>
+          <div class="p"><b>Weak keys</b>A key that is too small can be broken by simple maths.</div>
+        </div>
+      </div>
+
+      <div class="rep-sec" id="how-solution">
+        <h2>The solution</h2>
+        <p>SecureExam uses a hybrid system, the same idea used by
+        HTTPS and secure email. Each tool fixes one problem:</p>
+        <div class="pq">
+          <div class="s"><b>AES-128 (CBC) stops the leak</b>The paper is locked with a fresh random 128-bit key.</div>
+          <div class="s"><b>RSA-2048 delivers the key</b>The AES key is locked with the controller's public key.</div>
+          <div class="s"><b>SHA-256 spots any change</b>A one-byte change gives a completely new fingerprint.</div>
+          <div class="s"><b>ElGamal proves the sender</b>Only the teacher's private key can make a valid stamp.</div>
+        </div>
+        <p>RSA, Miller-Rabin, RSA with CRT, ElGamal and the factoring
+        attack are written by hand with JavaScript BigInt. AES and
+        SHA-256 come from the browser's built-in WebCrypto library.</p>
+      </div>
+
+      <div class="rep-sec" id="how-send">
+        <h2>Sending a paper (teacher)</h2>
+        <div class="code-wrap"><span class="tag">Pseudocode</span><button type="button" class="btn" data-copy-target="code-send">Copy</button>
+<pre id="code-send">SEND_PAPER(paper, teacher, controller):
+    h      ← SHA256(paper)                      // 256-bit fingerprint
+    (r, s) ← ELGAMAL_SIGN(h, teacher.x)         // teacher's stamp
+    K      ← 16 random bytes                    // fresh AES-128 key
+    IV     ← 16 random bytes
+    C      ← AES_CBC_ENCRYPT(paper, K, IV)
+    W      ← RSA_ENCRYPT(K, controller.(n, e))  // wrapped key
+    STORE { C, IV, W, h, (r, s) }               // plain paper is never stored</pre></div>
+      </div>
+
+      <div class="rep-sec" id="how-receive">
+        <h2>Opening a paper (controller)</h2>
+        <div class="code-wrap"><span class="tag">Pseudocode</span><button type="button" class="btn" data-copy-target="code-recv">Copy</button>
+<pre id="code-recv">OPEN_PAPER(record, controller, teacher):
+    K     ← RSA_DECRYPT_CRT(record.W, controller.private)
+    paper ← AES_CBC_DECRYPT(record.C, K, record.IV)
+    h'    ← SHA256(paper)
+    if h' ≠ record.h:                            return "TAMPERED"
+    if not ELGAMAL_VERIFY(h', record.r, record.s, teacher.public):
+                                                 return "TAMPERED"
+    return "VERIFIED", paper</pre></div>
+      </div>
+
+      <div class="rep-sec" id="how-mr">
+        <h2>Finding big primes (Miller-Rabin)</h2>
+        <p>RSA needs two random 1,024-bit primes. Testing them by
+        division would take forever, so we use Miller-Rabin with 40
+        rounds. A composite number survives one round with chance at
+        most 1/4, so 40 rounds leave at most 4<sup>-40</sup>.</p>
+        <div class="code-wrap"><span class="tag">Pseudocode</span><button type="button" class="btn" data-copy-target="code-mr">Copy</button>
+<pre id="code-mr">IS_PROBABLE_PRIME(n, rounds = 40):
+    if n &lt; 2: return false
+    for each small prime p ≤ 149:
+        if n mod p = 0: return (n = p)
+    write n − 1 = 2^s · d  with d odd
+    repeat rounds times:
+        a ← random in [2, n − 2]
+        x ← a^d mod n
+        if x = 1 or x = n − 1: continue
+        repeat s − 1 times:
+            x ← x² mod n
+            if x = n − 1: next round
+        return false                     // definitely composite
+    return true                          // probably prime
+
+GENERATE_PRIME(bits):
+    loop:
+        c ← random odd number with its top two bits set
+        if c passes the small-prime sieve and IS_PROBABLE_PRIME(c):
+            return c</pre></div>
+      </div>
+
+      <div class="rep-sec" id="how-rsa">
+        <h2>RSA key generation and encryption</h2>
+        <div class="code-wrap"><span class="tag">Pseudocode</span><button type="button" class="btn" data-copy-target="code-rsa">Copy</button>
+<pre id="code-rsa">RSA_KEYGEN(bits = 2048):
+    e ← 65537
+    loop:
+        p ← GENERATE_PRIME(bits / 2);  q ← GENERATE_PRIME(bits / 2)
+        if p = q: continue
+        φ ← (p − 1)(q − 1)
+        if gcd(e, φ) ≠ 1: continue
+        n ← p · q
+        d ← e⁻¹ mod φ                   // extended Euclid
+        return public (n, e), private (n, d, p, q)
+
+RSA_ENCRYPT(m, (n, e)):  return m^e mod n      // 0 ≤ m &lt; n
+RSA_DECRYPT(c, (n, d)):  return c^d mod n</pre></div>
+      </div>
+
+      <div class="rep-sec" id="how-crt">
+        <h2>Faster decryption (RSA with CRT)</h2>
+        <p>The Chinese Remainder Theorem splits one big exponentiation
+        into two half-size ones, about four times faster.</p>
+        <div class="code-wrap"><span class="tag">Pseudocode</span><button type="button" class="btn" data-copy-target="code-crt">Copy</button>
+<pre id="code-crt">PRECOMPUTE once:  dp ← d mod (p − 1),  dq ← d mod (q − 1),  qInv ← q⁻¹ mod p
+
+RSA_DECRYPT_CRT(c):
+    m1 ← c^dp mod p
+    m2 ← c^dq mod q
+    h  ← qInv · (m1 − m2) mod p
+    return m2 + h · q</pre></div>
+      </div>
+
+      <div class="rep-sec" id="how-elg">
+        <h2>The teacher's stamp (ElGamal signature)</h2>
+        <div class="code-wrap"><span class="tag">Pseudocode</span><button type="button" class="btn" data-copy-target="code-elg">Copy</button>
+<pre id="code-elg">ELGAMAL_KEYGEN(bits = 512):
+    p ← GENERATE_PRIME(bits);  g ← generator found from the factors of p − 1
+    x ← random in [2, p − 2]           // private
+    y ← g^x mod p                      // public (p, g, y)
+
+ELGAMAL_SIGN(H, x):
+    H ← H mod (p − 1)
+    loop:
+        k ← random in [2, p − 2] with gcd(k, p − 1) = 1   // fresh every time
+        r ← g^k mod p
+        s ← (H − x · r) · k⁻¹ mod (p − 1)
+        if s ≠ 0: return (r, s)
+
+ELGAMAL_VERIFY(H, r, s, (p, g, y)):
+    if not (0 &lt; r &lt; p and 0 &lt; s &lt; p − 1): return false
+    H ← H mod (p − 1)
+    return g^H mod p = (y^r · r^s) mod p</pre></div>
+        <p class="note">Reusing k for two papers would let anyone
+        solve for the private key x, so a new k is drawn for every
+        signature.</p>
+      </div>
+
+      <div class="rep-sec" id="how-atk">
+        <h2>The attack (trial division)</h2>
+        <p>If the attacker can split n back into p and q, they can
+        rebuild d and open the paper. A 48-bit n falls in under a
+        second. A 2,048-bit n would need about 2<sup>1024</sup>
+        divisions, so the attack gives up after 60 seconds.</p>
+        <div class="code-wrap"><span class="tag">Pseudocode</span><button type="button" class="btn" data-copy-target="code-atk">Copy</button>
+<pre id="code-atk">ATTACK(n, e, W, C, IV):
+    for i ← 2, 3, 5, 7, 9, … while i ≤ √n and time &lt; 60 s:
+        if n mod i = 0:
+            p ← i;  q ← n / p
+            d ← e⁻¹ mod (p − 1)(q − 1)  // private key rebuilt
+            K ← W^d mod n               // AES key recovered (each block)
+            return AES_CBC_DECRYPT(C, K, IV)   // paper read
+    return "key not broken"</pre></div>
+      </div>
+
+      <div class="rep-sec" id="how-files">
+        <h2>Code map</h2>
+        <div class="table-scroll"><table>
+          <tr><th>File</th><th>What it does</th></tr>
+          <tr><td class="mono">js/bigmath.js</td><td>BigInt helpers: random numbers, modPow, gcd, extended Euclid, modular inverse</td></tr>
+          <tr><td class="mono">js/miller_rabin.js</td><td>Miller-Rabin test and prime generation (hand-written)</td></tr>
+          <tr><td class="mono">js/rsa_core.js</td><td>RSA keys, encryption, CRT decryption, AES key wrapping (hand-written)</td></tr>
+          <tr><td class="mono">js/elgamal.js</td><td>ElGamal keys, signing and verifying (hand-written)</td></tr>
+          <tr><td class="mono">js/aes_wrap.js</td><td>AES-128-CBC and SHA-256 through WebCrypto (library)</td></tr>
+          <tr><td class="mono">js/attacker.js</td><td>Trial-division factoring attack (hand-written)</td></tr>
+          <tr><td class="mono">js/app.js</td><td>The screens, the 12 steps and the live log</td></tr>
+        </table></div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      SecureExam runs fully in your browser. Accounts, keys and papers
+      stay in this browser and never leave your device.
+    </footer>
+  </main>
+
+  <!-- ======================= INSPECTOR ======================= -->
+  <aside class="inspector" id="inspector" aria-label="Live log">
+    <div class="inspector-head">
+      <span class="inspector-title">Live log</span>
+      <span class="inspector-tools">
+        <button type="button" id="inspector-pause">Pause</button>
+        <button type="button" id="inspector-clear">Clear</button>
+        <button type="button" id="inspector-close">Close</button>
+      </span>
+    </div>
+    <div id="inspector-log">
+      <p class="ins-empty">Nothing yet. Every step the system takes will appear here, with its real values.</p>
+    </div>
+  </aside>
+
+</div>
+
+<script src="js/bigmath.js"></script>
+<script src="js/miller_rabin.js"></script>
+<script src="js/rsa_core.js"></script>
+<script src="js/elgamal.js"></script>
+<script src="js/aes_wrap.js"></script>
+<script src="js/attacker.js"></script>
+<script src="js/store.js"></script>
+<script src="js/inspector.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
